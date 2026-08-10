@@ -1,5 +1,13 @@
 import type { Element, Enemy, GameState, Item, Player } from "./types";
 import { ENEMIES, ITEMS } from "./data";
+import {
+  claimUniqueReward,
+  clearRoom,
+  emptyExploration,
+  emptyRecord,
+  floorById,
+  uniqueRewardAvailable,
+} from "./tower";
 export class RNG {
   constructor(public seed = Date.now() >>> 0) {}
   next() {
@@ -42,7 +50,7 @@ export function freshGame(): GameState {
     statuses: [],
   };
   return {
-    saveVersion: 1,
+    saveVersion: 2,
     character: p,
     screen: "opening",
     floor: 1,
@@ -65,6 +73,21 @@ export function freshGame(): GameState {
     },
     playtime: 0,
     bossRewardClaimed: false,
+    floorRecords: Object.fromEntries(
+      Array.from({ length: 10 }, (_, index) => [
+        index + 1,
+        emptyRecord(floorById(index + 1).secretsTotal),
+      ]),
+    ),
+    floorExploration: Object.fromEntries(
+      Array.from({ length: 10 }, (_, index) => [index + 1, emptyExploration()]),
+    ),
+    uniqueRewardsClaimed: {},
+    towerMode: "ascent",
+    currentAscentFloor: 1,
+    selectedFloor: 1,
+    currentRoomId: "entry",
+    runClearedRooms: [],
   };
 }
 export function attackOf(p: Player) {
@@ -163,8 +186,65 @@ export function addItem(player: Player, item: Item) {
 }
 export function rewardEnemyForBattle(s: GameState, enemy: Enemy) {
   const rewardEnemy = structuredClone(enemy);
-  if (enemy.boss && s.bossRewardClaimed) rewardEnemy.drops = [];
+  if (
+    enemy.boss &&
+    (s.bossRewardClaimed || s.uniqueRewardsClaimed["floor10-boss-first-clear"])
+  )
+    rewardEnemy.drops = [];
+  if (enemy.elite && s.uniqueRewardsClaimed["floor7-elite-nightfang-first"])
+    rewardEnemy.drops = rewardEnemy.drops.filter(
+      (drop) => drop.id !== "nightfang",
+    );
   return rewardEnemy;
+}
+export function settleBattleVictory(
+  s: GameState,
+  enemy: Enemy,
+  rng = new RNG(),
+) {
+  s.bestiary[enemy.id] ??= { seen: 1, kills: 0 };
+  s.bestiary[enemy.id].kills++;
+  const found = gainRewards(s, rewardEnemyForBattle(s, enemy), rng);
+  const record = s.floorRecords[s.selectedFloor];
+  record.enemiesDefeated++;
+  if (s.combatRoomId) clearRoom(s, s.combatRoomId);
+  let firstElite = false;
+  let firstBoss = false;
+  if (enemy.elite && uniqueRewardAvailable(s, "floor7-elite-nightfang-first")) {
+    claimUniqueReward(s, "floor7-elite-nightfang-first");
+    record.eliteDefeated = true;
+    firstElite = true;
+  }
+  if (enemy.boss && uniqueRewardAvailable(s, "floor10-boss-first-clear")) {
+    claimUniqueReward(s, "floor10-boss-first-clear");
+    s.bossRewardClaimed = true;
+    s.checkpoint = 10;
+    s.town.level = 1;
+    s.town.unlocks = Array.from(
+      new Set([...s.town.unlocks, "Relic Scholar", "Forbidden Arts"]),
+    );
+    s.eventFlags.executionerDefeated = true;
+    record.bossDefeated = true;
+    firstBoss = true;
+  }
+  return { found, firstElite, firstBoss };
+}
+export function returnAfterDefeat(s: GameState) {
+  const lost = Math.min(s.character.gold, Math.floor(s.character.gold * 0.1));
+  s.character.gold -= lost;
+  s.character.hp = s.character.stats.maxHp;
+  s.character.mp = s.character.stats.maxMp;
+  s.character.statuses = [];
+  s.inTower = false;
+  s.screen = "town";
+  s.battle = undefined;
+  s.combatRoomId = undefined;
+  return lost;
+}
+export function escapeBattle(s: GameState) {
+  s.battle = undefined;
+  s.screen = "tower";
+  s.combatRoomId = undefined;
 }
 export function equip(p: Player, id: string) {
   const item = p.inventory.find((i) => i.id === id);
@@ -177,7 +257,7 @@ export function migrate(raw: unknown): GameState {
   const s = raw as GameState;
   const p = s.character;
   if (
-    s.saveVersion !== 1 ||
+    ![1, 2].includes(s.saveVersion) ||
     !p ||
     typeof p.level !== "number" ||
     typeof p.hp !== "number" ||
@@ -193,9 +273,10 @@ export function migrate(raw: unknown): GameState {
   )
     throw new Error("Missing or invalid save fields");
   const base = freshGame();
-  return {
+  const migrated: GameState = {
     ...base,
     ...s,
+    saveVersion: 2,
     character: {
       ...base.character,
       ...p,
@@ -205,7 +286,56 @@ export function migrate(raw: unknown): GameState {
     },
     settings: { ...base.settings, ...s.settings },
     town: { ...base.town, ...s.town },
+    floorRecords: s.saveVersion === 2 && s.floorRecords ? s.floorRecords : {},
+    floorExploration:
+      s.saveVersion === 2 && s.floorExploration ? s.floorExploration : {},
+    uniqueRewardsClaimed:
+      s.saveVersion === 2 && s.uniqueRewardsClaimed
+        ? s.uniqueRewardsClaimed
+        : {},
+    towerMode: s.towerMode ?? "ascent",
+    currentAscentFloor: s.currentAscentFloor ?? Math.min(10, s.highestFloor),
+    selectedFloor: s.selectedFloor ?? Math.min(10, s.floor),
+    currentRoomId: s.currentRoomId ?? "entry",
+    runClearedRooms: Array.isArray(s.runClearedRooms) ? s.runClearedRooms : [],
   };
+  if (s.saveVersion === 1) {
+    const clearedThrough =
+      s.checkpoint >= 10 ? 10 : Math.max(0, s.highestFloor - 1);
+    for (let id = 1; id <= 10; id++) {
+      migrated.floorRecords[id] = emptyRecord(floorById(id).secretsTotal);
+      migrated.floorExploration[id] = emptyExploration();
+      if (id <= clearedThrough) {
+        migrated.floorRecords[id].cleared = true;
+        migrated.floorRecords[id].timesCleared = 1;
+      }
+    }
+    if (s.checkpoint >= 10 || s.bossRewardClaimed) {
+      migrated.floorRecords[10].cleared = true;
+      migrated.floorRecords[10].timesCleared = Math.max(
+        1,
+        migrated.floorRecords[10].timesCleared,
+      );
+      migrated.floorRecords[10].bossDefeated = true;
+      migrated.uniqueRewardsClaimed["floor10-boss-first-clear"] = true;
+    }
+    if (
+      (s.bestiary.elite?.kills ?? 0) > 0 ||
+      s.character.inventory.some((item) => item.id === "nightfang")
+    ) {
+      migrated.floorRecords[7].eliteDefeated = true;
+      migrated.uniqueRewardsClaimed["floor7-elite-nightfang-first"] = true;
+    }
+  }
+  for (let id = 1; id <= 10; id++) {
+    migrated.floorRecords[id] ??= emptyRecord(floorById(id).secretsTotal);
+    migrated.floorExploration[id] ??= emptyExploration();
+  }
+  migrated.bossRewardClaimed = Boolean(
+    migrated.bossRewardClaimed ||
+      migrated.uniqueRewardsClaimed["floor10-boss-first-clear"],
+  );
+  return migrated;
 }
 export const SaveManager = {
   key: "100-floors-autosave",

@@ -29,9 +29,17 @@ The Vite base is `/100-Floors/`. Production output is `dist/index.html` plus `di
 
 XP raises character level; JP separately learns discipline abilities. Four active skills can be slotted. Equipment changes combat stats and relics carry conditional effects. Bestiary knowledge grows with encounters/kills. Autosave uses versioned localStorage after major progression; three manual slots are included. Invalid saves show recovery messaging and are never silently replaced.
 
+## Living Tower exploration
+
+Version 0.2 replaces the linear floor prompt with ten handcrafted room graphs. Each floor contains 5–6 connected combat, treasure, event, shrine, campfire, lore, trap, NPC, elite, boss, secret, and stair rooms. Exploration uses tap/click room choices, fog of war, persistent discovery, short presentational auto-walk transitions, and layered region scenes—never direct movement or physics.
+
+The Tower Record separates `currentAscentFloor` from replay `selectedFloor`. Cleared floors remain replayable for normal XP, JP, Gold, drops, and Bestiary kills without lowering ascent progress. Explicit `uniqueRewardsClaimed` keys protect Floor 7 Nightfang and Floor 10 Bloodstone, Executioner Key, checkpoint, story, discipline, and town unlocks.
+
+Save schema v2 adds `floorRecords`, `floorExploration`, `towerMode`, `currentAscentFloor`, `selectedFloor`, and per-run room completion. Version 1 saves migrate automatically while preserving all character, inventory, equipment, discipline, Bestiary, checkpoint, and town data. Existing Floor 10 clears are inferred from the legacy checkpoint/boss flags.
+
 ## Current content
 
-Floors 1–10, nine enemy identities including The Chained Executioner elite and The Executioner boss, Blackstone Village services, three discipline families plus unlockable Forbidden Arts, ten choice events, equipment, consumables, loot probabilities, bestiary ranks, checkpoint and town evolution.
+Floors 1–10 with distinct Forgotten Cellars, Flooded Catacombs, Prison of Ash, Executioner's Hall, Old Crypt, and Empty Stair sub-regions; nine enemy identities including The Chained Executioner elite and The Executioner boss; Blackstone Village services; disciplines; choice events; secrets; equipment; consumables; loot; Bestiary ranks; checkpoint and town evolution.
 
 Drop rates in the vertical slice: Rat Fang 35%, Cellar Iron 12%; elite Nightfang 100%; boss Bloodstone and Executioner Key 100%. Guaranteed unique boss progression is guarded by `bossRewardClaimed`.
 
