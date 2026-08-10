@@ -142,11 +142,13 @@ function levelMember(member: Player, gainedXp: number) {
 }
 
 export function grantCompanionBattleRewards(s: GameState, enemy: Enemy) {
-  for (const member of activeMembers(s).filter((x) => member !== s.character)) {
+  const companions = activeMembers(s).filter(
+    (member): member is PartyMember => "id" in member,
+  );
+  for (const member of companions) {
     levelMember(member, Math.max(1, Math.floor(enemy.xp * 0.85)));
     member.jp += Math.max(1, Math.floor(enemy.jp * 0.85));
-    if ("history" in member)
-      member.history.push(`Defeated ${enemy.name} on Floor ${s.selectedFloor}.`);
+    member.history.push(`Defeated ${enemy.name} on Floor ${s.selectedFloor}.`);
   }
   if (s.companions.some((x) => x.id === "seraphine") && s.activeParty.includes("seraphine"))
     s.partyAffinity.seraphine = Math.min(10, (s.partyAffinity.seraphine ?? 0) + 1);
