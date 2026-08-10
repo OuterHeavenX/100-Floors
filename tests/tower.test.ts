@@ -9,7 +9,6 @@ import {
 } from "../src/core";
 import {
   canEnterFloor,
-  clearRoom,
   completeSelectedFloor,
   discoverRoom,
   enterFloor,
@@ -30,28 +29,29 @@ const legacySave = () => {
     "selectedFloor",
     "currentRoomId",
     "runClearedRooms",
-  ])
-    delete current[key];
+    "companions",
+    "activeParty",
+    "partyAffinity",
+    "completedChallenges",
+    "runUsedPotion",
+    "runDamageTaken",
+  ]) delete current[key];
   return current;
 };
 const countItem = (s: ReturnType<typeof freshGame>, id: string) =>
-  s.character.inventory
-    .filter((item) => item.id === id)
-    .reduce((n, item) => n + (item.qty ?? 1), 0);
+  s.character.inventory.filter((item) => item.id === id).reduce((n, item) => n + (item.qty ?? 1), 0);
 
-describe("save v2 migration", () => {
+describe("save v3 migration", () => {
   it("migrates a v1 save while preserving Level, XP and JP", () => {
     const old = legacySave();
     old.character.level = 6;
     old.character.xp = 37;
     old.character.jp = 44;
     const s = migrate(old);
-    expect(s.saveVersion).toBe(2);
-    expect([s.character.level, s.character.xp, s.character.jp]).toEqual([
-      6, 37, 44,
-    ]);
+    expect(s.saveVersion).toBe(3);
+    expect([s.character.level, s.character.xp, s.character.jp]).toEqual([6, 37, 44]);
   });
-  it("infers old Floor 10 boss completion", () => {
+  it("infers old Floor 10 boss completion and unlocks Floor 11", () => {
     const old = legacySave();
     old.highestFloor = 10;
     old.checkpoint = 10;
@@ -61,19 +61,14 @@ describe("save v2 migration", () => {
     expect(s.floorRecords[10].cleared).toBe(true);
     expect(s.floorRecords[10].bossDefeated).toBe(true);
     expect(s.uniqueRewardsClaimed["floor10-boss-first-clear"]).toBe(true);
+    expect(s.currentAscentFloor).toBeGreaterThanOrEqual(11);
+    expect(s.companions.some(member => member.id === "seraphine")).toBe(true);
   });
   it("does not reset inventory, equipment or learned abilities", () => {
     const old = legacySave();
     old.character.learned = ["fire"];
     old.character.equipment.weapon = "nightfang";
-    old.character.inventory.push({
-      id: "nightfang",
-      name: "Nightfang",
-      rarity: "Rare",
-      price: 1,
-      slot: "weapon",
-      description: "test",
-    });
+    old.character.inventory.push({ id: "nightfang", name: "Nightfang", rarity: "Rare", price: 1, slot: "weapon", description: "test" });
     const s = migrate(old);
     expect(s.character.learned).toContain("fire");
     expect(s.character.equipment.weapon).toBe("nightfang");
@@ -105,11 +100,11 @@ describe("living floor records", () => {
     discoverRoom(s, "cells");
     expect(explorationPercent(s, 1)).toBe(40);
   });
-  it("contains ten handcrafted graphs with 5–10 rooms", () => {
-    expect(FLOORS).toHaveLength(10);
-    expect(
-      FLOORS.every((f) => f.rooms.length >= 5 && f.rooms.length <= 10),
-    ).toBe(true);
+  it("contains twenty handcrafted graphs with 4–10 rooms", () => {
+    expect(FLOORS).toHaveLength(20);
+    expect(FLOORS.every((f) => f.rooms.length >= 4 && f.rooms.length <= 10)).toBe(true);
+    expect(FLOORS[10].region).toBe("The Dead Gardens");
+    expect(FLOORS[19].name).toBe("The Garden Throne");
   });
   it("only unlocks reached floors", () => {
     const s = freshGame();
@@ -124,13 +119,13 @@ describe("living floor records", () => {
 describe("replay safety", () => {
   it("replaying Floor 1 never lowers highest floor or ascent", () => {
     const s = freshGame();
-    s.highestFloor = 10;
-    s.currentAscentFloor = 10;
+    s.highestFloor = 12;
+    s.currentAscentFloor = 12;
     s.floorRecords[1].cleared = true;
     enterFloor(s, 1, "replay");
     completeSelectedFloor(s);
-    expect(s.highestFloor).toBe(10);
-    expect(s.currentAscentFloor).toBe(10);
+    expect(s.highestFloor).toBe(12);
+    expect(s.currentAscentFloor).toBe(12);
   });
   it("keeps current ascent after a replay", () => {
     const s = freshGame();
@@ -143,22 +138,7 @@ describe("replay safety", () => {
   });
   it("Floor 7 rematch cannot duplicate guaranteed Nightfang", () => {
     const s = freshGame();
-    s.floorRecords[7] ??= {
-      cleared: true,
-      timesCleared: 1,
-      bestRoomsExplored: 0,
-      secretsFound: 0,
-      totalSecrets: 0,
-      bossDefeated: false,
-      enemiesDefeated: 0,
-      eliteDefeated: false,
-    };
-    s.floorExploration[7] ??= {
-      discoveredRooms: [],
-      clearedRooms: [],
-      openedTreasures: [],
-      discoveredSecrets: [],
-    };
+    s.floorRecords[7].cleared = true;
     enterFloor(s, 7, "replay");
     s.combatRoomId = "arena";
     settleBattleVictory(s, structuredClone(ENEMIES.elite));
@@ -170,33 +150,10 @@ describe("replay safety", () => {
   });
   it("Floor 10 rematch preserves unique rewards and grants normal rewards", () => {
     const s = freshGame();
-    s.floorRecords[10] ??= {
-      cleared: false,
-      timesCleared: 0,
-      bestRoomsExplored: 0,
-      secretsFound: 0,
-      totalSecrets: 0,
-      bossDefeated: false,
-      enemiesDefeated: 0,
-      eliteDefeated: false,
-    };
-    s.floorExploration[10] ??= {
-      discoveredRooms: [],
-      clearedRooms: [],
-      openedTreasures: [],
-      discoveredSecrets: [],
-    };
     s.selectedFloor = 10;
     s.combatRoomId = "door";
     settleBattleVictory(s, structuredClone(ENEMIES.boss));
-    const checkpoint = s.checkpoint,
-      town = s.town.level,
-      blood = countItem(s, "bloodstone"),
-      key = countItem(s, "key"),
-      jp = s.character.jp,
-      gold = s.character.gold,
-      level = s.character.level,
-      xp = s.character.xp;
+    const checkpoint = s.checkpoint, town = s.town.level, blood = countItem(s, "bloodstone"), key = countItem(s, "key"), jp = s.character.jp, gold = s.character.gold, level = s.character.level, xp = s.character.xp;
     enterFloor(s, 10, "replay");
     s.combatRoomId = "door";
     settleBattleVictory(s, structuredClone(ENEMIES.boss));
@@ -207,6 +164,18 @@ describe("replay safety", () => {
     expect(s.character.jp).toBeGreaterThan(jp);
     expect(s.character.gold).toBeGreaterThan(gold);
     expect(s.character.level > level || s.character.xp > xp).toBe(true);
+  });
+  it("Floor 20 rematch cannot duplicate Heartseed or Garden Key", () => {
+    const s = freshGame();
+    s.selectedFloor = 20;
+    s.combatRoomId = "throne";
+    settleBattleVictory(s, structuredClone(ENEMIES.gardenboss));
+    const heart = countItem(s, "heartseed"), key = countItem(s, "gardenkey");
+    enterFloor(s, 20, "replay");
+    s.combatRoomId = "throne";
+    settleBattleVictory(s, structuredClone(ENEMIES.gardenboss));
+    expect(countItem(s, "heartseed")).toBe(heart);
+    expect(countItem(s, "gardenkey")).toBe(key);
   });
   it("replay kills continue Bestiary mastery", () => {
     const s = freshGame();
