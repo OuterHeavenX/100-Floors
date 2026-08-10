@@ -15,11 +15,17 @@ describe("battle UI", () => {
     await import("../src/main");
   });
 
-  it("allows two consecutive Attack commands", () => {
+  it("explores rooms and allows two consecutive Attack commands", async () => {
     click("new");
     click("town");
-    click("tower");
-    click("fight");
+    click("tower-record");
+    click("enter-ascent");
+    click("move:cells");
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    click("move:rats");
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    click("room-fight");
+    expect(document.querySelector("footer")).toBeNull();
     expect(
       document.querySelector('[role="img"][aria-label="Kael"]'),
     ).not.toBeNull();
@@ -34,11 +40,23 @@ describe("battle UI", () => {
     click("attack");
     expect(globalThis.alert).not.toHaveBeenCalled();
     const battleStillOpen = document.querySelector('[data-act="attack"]');
-    const victoryShown = document.body.textContent?.includes("FLOOR CLEARED");
+    const victoryShown =
+      document.body.textContent?.includes("enemy is defeated");
     expect(battleStillOpen || victoryShown).toBeTruthy();
     if (battleStillOpen)
       expect(Number(enemyMeter().getAttribute("value"))).toBeLessThan(
         afterFirst,
       );
+    click("move:cells");
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    click("move:chest");
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    click("open-chest");
+    click("move:cells");
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    click("move:stairs");
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    click("complete-floor");
+    expect(document.body.textContent).toContain("CLEARED ×1");
   });
 });

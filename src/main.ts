@@ -1,6 +1,6 @@
 import "./style.css";
 import { audio } from "./audio";
-import { ABILITIES, ENEMIES, EVENTS, FLOOR_NODES, FLOOR_TEXT, ITEMS } from "./data";
+import { ABILITIES, ENEMIES, EVENTS, ITEMS } from "./data";
 import {
   attackOf,
   addItem,
@@ -9,13 +9,25 @@ import {
   dexterityOf,
   enemyForFloor,
   equip,
+  escapeBattle,
   freshGame,
-  gainRewards,
   RNG,
-  rewardEnemyForBattle,
   SaveManager,
+  settleBattleVictory,
+  returnAfterDefeat,
 } from "./core";
 import type { Element, GameState } from "./types";
+import {
+  canEnterFloor,
+  clearRoom,
+  completeSelectedFloor,
+  discoverRoom,
+  ensureFloorState,
+  enterFloor,
+  explorationPercent,
+  floorById,
+  FLOORS,
+} from "./tower";
 const app = document.querySelector<HTMLDivElement>("#app")!;
 let state: GameState | undefined;
 let rng = new RNG();
@@ -28,13 +40,14 @@ const btn = (label: string, act: string, disabled = false) =>
   `<button data-act="${act}" ${disabled ? "disabled" : ""}>${label}</button>`;
 function title() {
   const has = SaveManager.has();
-  app.innerHTML = `<main class="title-screen"><div class="moon"></div><div class="tower"><i></i><i></i><i></i></div><div class="fog"></div><section class="title-card"><p class="eyebrow">THE TOWER IS WAITING</p><h1><span>100</span> FLOORS</h1><p class="subtitle">A GOTHIC TURN-BASED DUNGEON RPG</p><nav>${btn("CONTINUE", "continue", !has)}${btn("NEW GAME", "new")}${btn("LOAD GAME", "loadmenu")}${btn("SETTINGS", "settings")}${btn("ARCHIVES", "archives")}${btn("CREDITS", "credits")}</nav><small>v0.1 · THE FORGOTTEN CELLARS</small></section></main>`;
+  app.innerHTML = `<main class="title-screen"><div class="moon"></div><div class="tower"><i></i><i></i><i></i></div><div class="fog"></div><section class="title-card"><p class="eyebrow">THE TOWER IS WAITING</p><h1><span>100</span> FLOORS</h1><p class="subtitle">A GOTHIC TURN-BASED DUNGEON RPG</p><nav>${btn("CONTINUE", "continue", !has)}${btn("NEW GAME", "new")}${btn("LOAD GAME", "loadmenu")}${btn("SETTINGS", "settings")}${btn("ARCHIVES", "archives")}${btn("CREDITS", "credits")}</nav><small>v0.2 · THE LIVING TOWER</small></section></main>`;
 }
 function shell(content: string) {
   const p = state!.character;
-  const footer = state!.screen === "battle"
-    ? ""
-    : `<footer>${btn("TOWN", "town")}${btn("TOWER", "tower")}${btn("INVENTORY", "inventory")}${btn("ABILITIES", "abilities")}${btn("BESTIARY", "bestiary")}${btn("SAVE", "save")}</footer>`;
+  const footer =
+    state!.screen === "battle"
+      ? ""
+      : `<footer>${btn("TOWN", "town")}${btn("TOWER", "tower-record")}${btn("INVENTORY", "inventory")}${btn("ABILITIES", "abilities")}${btn("BESTIARY", "bestiary")}${btn("SAVE", "save")}</footer>`;
   app.innerHTML = `<main class="game" style="--scale:${state!.settings.uiScale}"><header><b>100 <i>FLOORS</i></b><span>KAEL · LV ${p.level}</span><span>HP ${p.hp}/${p.stats.maxHp}</span><span>MP ${p.mp}/${p.stats.maxMp}</span><span>JP ${p.jp}</span><span>${p.gold} G</span></header>${content}${footer}</main>`;
 }
 function render() {
@@ -58,12 +71,16 @@ function render() {
   }
   if (state.screen === "town") {
     shell(
-      `<section class="scene town"><div><p class="eyebrow">THE SETTLEMENT BENEATH THE TOWER</p><h2>BLACKSTONE VILLAGE</h2><p>${state.town.level ? "More lamps burn since the Executioner fell. A strange scholar has arrived." : "A handful of roofs huddle beneath the impossible black tower."}</p></div><div class="locations">${place("THE CROOKED INN", "Rest · Restore · Save", "rest")}${place("OLD BRAM'S SMITHY", "Weapons · Armor · Upgrades", "shop")}${place("CHAPEL OF ASH", "Healing · Holy Arts", "chapel")}${place("TRAINING HALL", "Spend JP · Disciplines", "abilities")}${place("ITEM SHOP", "Potions · Supplies", "itemshop")}${place("THE WATCHFIRE", "Rumors · Changing conversations", "story")}${state.town.level ? place("RELIC SCHOLAR", "Relic lore · Curse study", "relics") : ""}${place("THE BLACK TOWER", `Enter at Floor ${state.checkpoint || 1}`, "tower")}</div></section>`,
+      `<section class="scene town"><div><p class="eyebrow">THE SETTLEMENT BENEATH THE TOWER</p><h2>BLACKSTONE VILLAGE</h2><p>${state.town.level ? "More lamps burn since the Executioner fell. A strange scholar has arrived." : "A handful of roofs huddle beneath the impossible black tower."}</p></div><div class="locations">${place("THE CROOKED INN", "Rest · Restore · Save", "rest")}${place("OLD BRAM'S SMITHY", "Weapons · Armor · Upgrades", "shop")}${place("CHAPEL OF ASH", "Healing · Holy Arts", "chapel")}${place("TRAINING HALL", "Spend JP · Disciplines", "abilities")}${place("ITEM SHOP", "Potions · Supplies", "itemshop")}${place("THE WATCHFIRE", "Rumors · Changing conversations", "story")}${state.town.level ? place("RELIC SCHOLAR", "Relic lore · Curse study", "relics") : ""}${place("TOWER RECORD", `Continue Floor ${state.currentAscentFloor} · Replay cleared floors`, "tower-record")}</div></section>`,
     );
     return;
   }
   if (state.screen === "tower") {
     renderTower();
+    return;
+  }
+  if (state.screen === "tower-record") {
+    renderTowerRecord();
     return;
   }
   if (state.screen === "battle") {
@@ -119,34 +136,135 @@ function render() {
 const place = (a: string, b: string, c: string) =>
   `<button class="place" data-act="${c}"><b>${a}</b><small>${b}</small></button>`;
 function renderTower() {
-  const f = state!.floor;
-  const isEvent = state!.room === 1;
-  const isTreasure = state!.room === 2;
+  const def = floorById(state!.selectedFloor),
+    ex = ensureFloorState(state!, def.id);
+  const room =
+    def.rooms.find((candidate) => candidate.id === state!.currentRoomId) ??
+    def.rooms[0];
+  const visible = new Set([
+    ...ex.discoveredRooms,
+    ...def.rooms
+      .filter(
+        (candidate) =>
+          candidate.connections.some((id) => ex.discoveredRooms.includes(id)) &&
+          !candidate.secret,
+      )
+      .map((candidate) => candidate.id),
+  ]);
+  const map = def.rooms
+    .map((candidate) => {
+      const known =
+          visible.has(candidate.id) ||
+          ex.discoveredSecrets.includes(candidate.id),
+        discovered = ex.discoveredRooms.includes(candidate.id),
+        cleared = state!.runClearedRooms.includes(candidate.id);
+      return `<button data-act="${known ? `move:${candidate.id}` : ""}" class="dungeon-node ${candidate.id === room.id ? "current" : ""} ${cleared ? "cleared" : ""} ${discovered ? "discovered" : ""}" style="--x:${candidate.x};--y:${candidate.y}" ${known ? "" : "disabled"} aria-label="${known ? candidate.name : "Undiscovered room"}"><b>${known ? roomIcon(candidate.type) : "?"}</b><small>${known ? candidate.name : "UNKNOWN"}</small></button>`;
+    })
+    .join("");
+  const exits = room.connections
+    .map((id) => {
+      const target = def.rooms.find((candidate) => candidate.id === id)!;
+      const known = ex.discoveredRooms.includes(id) || !target.secret;
+      return btn(
+        known ? `GO: ${target.name}` : "INSPECT SUSPICIOUS WALL",
+        `move:${id}`,
+      );
+    })
+    .join("");
+  const region = def.region.toLowerCase().replace(/[^a-z]+/g, "-");
   shell(
-    `<section class="scene cellar"><div class="floorhead"><p>THE FORGOTTEN CELLARS</p><h2>FLOOR ${f}</h2><p>${FLOOR_TEXT[f - 1]}</p></div><div class="map" aria-label="Floor ${f} room map">${FLOOR_NODES[f - 1].map((name, index) => `${index ? "<i></i>" : ""}<button class="node ${index < state!.room ? "done" : ""} ${index === state!.room ? "current" : ""}" aria-label="${name}">${name}</button>`).join("")}</div><article class="room-card">${state!.room === 0 ? `<h3>A fork in the wet stone</h3><p>Chains disappear into the dark. Choose what to investigate.</p>${btn(f === 7 ? "FACE THE CHAINED EXECUTIONER" : f === 10 ? "OPEN THE FINAL CELL" : "SEEK THE MONSTER", "fight")}${btn("INVESTIGATE SIDE ROOM", "event")}${btn("RETURN TO VILLAGE", "return")}` : isEvent ? eventMarkup() : isTreasure ? `<h3>FLOOR CLEARED</h3><p>${f === 10 ? "The Executioner guarded an empty stairwell. Scratched into the wall: THE HUNDREDTH FLOOR WAS BUILT FIRST." : "The stair climbs toward a colder darkness."}</p>${f < 10 ? btn(`ASCEND TO FLOOR ${f + 1}`, "ascend") : btn("RETURN TO BLACKSTONE", "return")}` : ""}</article></section>`,
+    `<section class="dungeon scene-${region} ${state!.transitioningTo ? "traveling" : ""}"><header class="floorhead"><p>${def.region} · ${state!.towerMode.toUpperCase()}</p><h2>FLOOR ${def.id}: ${def.name}</h2><p>${explorationPercent(state!, def.id)}% EXPLORED · ${ex.discoveredSecrets.length}/${def.secretsTotal} SECRETS · ${ex.discoveredRooms.length}/${def.rooms.length} ROOMS</p></header><div class="dungeon-layout"><aside class="dungeon-map" aria-label="Floor ${def.id} map">${map}</aside><section class="room-scene room-${room.type}"><div class="scene-layer arches"></div><div class="scene-layer ambient"></div><div class="explorer atlas row-0 ${room.type === "treasure" ? "pose-chest" : ["lore", "shrine", "trap"].includes(room.type) ? "pose-inspect" : room.type === "stairs" ? "pose-door" : ""}" role="img" aria-label="Kael exploring ${room.name}"></div><div class="room-copy"><small>${roomIcon(room.type)} ${room.type.toUpperCase()}</small><h3>${room.name}</h3>${roomContent(room, ex)}<nav class="door-list">${exits}</nav>${btn("RETREAT TO BLACKSTONE", "return")}</div></section></div></section>`,
   );
 }
-function eventMarkup() {
-  const e = EVENTS[(state!.floor - 1) % EVENTS.length];
-  return `<h3>${e[0]}</h3><p>Choices are remembered.</p>${btn(e[1], "choiceA")}${btn(e[2], "choiceB")}${btn("SEEK THE MAIN PATH", "fight")}`;
+function renderTowerRecord() {
+  const quick = Math.min(10, state!.currentAscentFloor);
+  shell(
+    `<section class="panel tower-record"><p class="eyebrow">BLACKSTONE ARCHIVE</p><h2>TOWER RECORD</h2>${btn(`CONTINUE ASCENT · FLOOR ${quick}`, "enter-ascent")}<div class="floor-cards">${FLOORS.map(
+      (def) => {
+        const record = state!.floorRecords[def.id],
+          available = canEnterFloor(state!, def.id),
+          pct = explorationPercent(state!, def.id);
+        return `<article class="${available ? "available" : "locked"}"><small>FLOOR ${def.id} · ${def.region}</small><b>${def.name}</b><p>${record.cleared ? `CLEARED ×${record.timesCleared} · ${pct}% · ${record.secretsFound}/${record.totalSecrets} SECRETS` : available ? "CURRENT ASCENT" : "LOCKED"}</p>${record.cleared ? btn(def.id === 10 ? "BOSS REMATCH" : "REPLAY", `replay:${def.id}`) : available && def.id === quick ? btn("ENTER", `ascent:${def.id}`) : ""}</article>`;
+      },
+    ).join("")}</div>${btn("BACK TO VILLAGE", "town")}</section>`,
+  );
 }
-function startBattle() {
-  const e = enemyForFloor(state!.floor);
-  if (state!.floor === 7) {
-    Object.assign(e, {
-      id: "elite",
-      name: "The Chained Executioner",
-      hp: 260,
-      maxHp: 260,
-      str: 25,
-      def: 19,
-      xp: 155,
-      jp: 30,
-      gold: 110,
-      elite: true,
-      drops: [{ id: "nightfang", chance: 1 }],
-    });
+function roomIcon(type: string) {
+  return (
+    (
+      {
+        entry: "◆",
+        combat: "⚔",
+        treasure: "▣",
+        event: "!",
+        shrine: "✦",
+        campfire: "♨",
+        lore: "▤",
+        trap: "▲",
+        npc: "●",
+        locked: "⌑",
+        elite: "♜",
+        boss: "☠",
+        stairs: "↑",
+      } as Record<string, string>
+    )[type] ?? "?"
+  );
+}
+function roomContent(
+  room: ReturnType<typeof floorById>["rooms"][number],
+  ex: GameState["floorExploration"][number],
+) {
+  const cleared = state!.runClearedRooms.includes(room.id),
+    opened = ex.openedTreasures.includes(room.id);
+  if (["combat", "elite", "boss"].includes(room.type))
+    return cleared
+      ? "<p>The enemy is defeated. Only old blood remains.</p>"
+      : `<p>${room.type === "boss" ? "The Executioner waits beneath the impossible stair." : "Something moves beyond the torchlight."}</p>${btn(room.type === "boss" && state!.floorRecords[10].cleared ? "BEGIN BOSS REMATCH" : "ENTER COMBAT", "room-fight")}`;
+  if (room.type === "treasure")
+    return opened
+      ? "<p>The chest stands open and empty.</p>"
+      : `<p>Iron bands hold a dust-covered chest shut.</p>${btn("OPEN CHEST", "open-chest")}`;
+  if (room.type === "event") {
+    const event = EVENTS[(state!.selectedFloor - 1) % EVENTS.length],
+      resolved =
+        state!.eventFlags[`floor${state!.selectedFloor}-${room.id}-resolved`];
+    return resolved
+      ? "<p>The consequences of your choice linger here.</p>"
+      : `<p>${event[0]}</p>${btn(event[1], "room-choiceA")}${btn(event[2], "room-choiceB")}`;
   }
+  if (room.type === "shrine")
+    return cleared
+      ? "<p>The shrine is quiet.</p>"
+      : `<p>A weak light survives in the stone.</p>${btn("PRAY · RESTORE 20% HP/MP", "use-shrine")}`;
+  if (room.type === "campfire")
+    return cleared
+      ? "<p>Only warm ash remains.</p>"
+      : `<p>A sheltered ember waits for a traveler.</p>${btn("REST · RESTORE 35% HP/MP", "use-campfire")}`;
+  if (room.type === "lore")
+    return cleared
+      ? "<p>The inscription has been copied into the Tower Record.</p>"
+      : `<p>${state!.selectedFloor === 10 ? "THE HUNDREDTH FLOOR WAS BUILT FIRST." : "Names, dates, and warnings have been carved into the wall."}</p>${btn("INSPECT", "inspect-lore")}`;
+  if (room.type === "trap")
+    return cleared
+      ? "<p>The trap has been made safe.</p>"
+      : `<p>The floor stones do not sit level.</p>${btn("DISARM CAREFULLY", "disarm-trap")}`;
+  if (room.type === "npc")
+    return "<p>A blind merchant whispers: “The Tower rearranges memory, not stone.”</p>";
+  if (room.type === "stairs") {
+    const sealed =
+      room.requiresRoomClear &&
+      !state!.runClearedRooms.includes(room.requiresRoomClear);
+    return `<p>${sealed ? "The way is sealed until the guardian falls." : "The stair is open. You may leave without finding every secret."}</p>${sealed ? "" : btn(state!.towerMode === "replay" ? "COMPLETE REPLAY" : "CLEAR FLOOR", "complete-floor")}`;
+  }
+  return "<p>Wet stone, old chains, and a path deeper into the Tower.</p>";
+}
+function startBattle(enemyId?: string) {
+  const room = floorById(state!.selectedFloor).rooms.find(
+    (candidate) => candidate.id === state!.currentRoomId,
+  );
+  const id = enemyId ?? room?.enemyId ?? enemyForFloor(state!.selectedFloor).id;
+  const e = structuredClone(ENEMIES[id]);
+  state!.combatRoomId = state!.currentRoomId;
   state!.battle = {
     enemy: e,
     guarding: false,
@@ -170,9 +288,10 @@ function renderBattle() {
     .map((id) => ABILITIES.find((a) => a.id === id))
     .filter((x): x is (typeof ABILITIES)[number] => !!x);
   const submenu = (state as any).submenu as "skills" | "magic" | undefined;
-  const shown = submenu === "magic"
-    ? learned.filter((x) => x.tree !== "Swordsmanship")
-    : learned.filter((x) => x.tree === "Swordsmanship");
+  const shown =
+    submenu === "magic"
+      ? learned.filter((x) => x.tree !== "Swordsmanship")
+      : learned.filter((x) => x.tree === "Swordsmanship");
   const rows: Record<string, number> = {
     rat: 1,
     bone: 2,
@@ -186,7 +305,12 @@ function renderBattle() {
   };
   const enemyRow = rows[e.id] ?? 1;
   shell(
-    `<section class="battle" aria-label="Turn-based battle"><div class="turn-order">TURN ${b.turn} · KAEL → ${e.name}</div><div class="combatants"><div class="fighter kael"><div class="sprite atlas row-0 ${b.turn > 1 ? "animate-attack" : ""}" role="img" aria-label="Kael"></div><h3>KAEL</h3><meter max="${p.stats.maxHp}" value="${p.hp}"></meter><small>${p.hp} HP · ${p.statuses.map((s) => s.type.toUpperCase()).join(" · ")}</small></div><div class="versus">VS</div><div class="fighter enemy ${e.boss ? "boss" : ""}"><div class="sprite atlas row-${enemyRow} ${b.turn > 1 ? "animate-hurt" : ""}" role="img" aria-label="${e.name}"></div><h3>${e.name}</h3><meter max="${e.maxHp}" value="${e.hp}"></meter><small>${e.hp} HP ${b.enemyBurnTurns ? "· BURN" : ""} ${b.enemyWeakTurns ? "· ARMOR BROKEN" : ""}</small></div></div><div class="battle-ui"><div class="log" aria-live="polite">${b.log.slice(-4).map((x) => `<p>${x}</p>`).join("")}</div><div class="commands">${btn("ATTACK", "attack")}${btn("SKILLS", "skillmenu")}${btn("MAGIC", "magicmenu")}${btn("ITEM", "usepotion", !p.inventory.some((i) => i.id === "potion"))}${btn("GUARD", "guard")}${btn("ESCAPE", "escape", !!e.boss)}</div>${submenu ? `<div class="submenu">${shown.length ? shown.map((x) => btn(`${x.name} · ${x.mp} MP`, `cast:${x.id}`, p.mp < x.mp)).join("") : "<p>No abilities slotted in this category.</p>"}${btn("BACK", "closesub")}</div>` : ""}</div></section>`,
+    `<section class="battle" aria-label="Turn-based battle"><div class="turn-order">TURN ${b.turn} · KAEL → ${e.name}</div><div class="combatants"><div class="fighter kael"><div class="sprite atlas row-0 ${b.turn > 1 ? "animate-attack" : ""}" role="img" aria-label="Kael"></div><h3>KAEL</h3><meter max="${p.stats.maxHp}" value="${p.hp}"></meter><small>${p.hp} HP · ${p.statuses.map((s) => s.type.toUpperCase()).join(" · ")}</small></div><div class="versus">VS</div><div class="fighter enemy ${e.boss ? "boss" : ""}"><div class="sprite atlas row-${enemyRow} ${b.turn > 1 ? "animate-hurt" : ""}" role="img" aria-label="${e.name}"></div><h3>${e.name}</h3><meter max="${e.maxHp}" value="${e.hp}"></meter><small>${e.hp} HP ${b.enemyBurnTurns ? "· BURN" : ""} ${b.enemyWeakTurns ? "· ARMOR BROKEN" : ""}</small></div></div><div class="battle-ui"><div class="log" aria-live="polite">${b.log
+      .slice(-4)
+      .map((x) => `<p>${x}</p>`)
+      .join(
+        "",
+      )}</div><div class="commands">${btn("ATTACK", "attack")}${btn("SKILLS", "skillmenu")}${btn("MAGIC", "magicmenu")}${btn("ITEM", "usepotion", !p.inventory.some((i) => i.id === "potion"))}${btn("GUARD", "guard")}${btn("ESCAPE", "escape", !!e.boss)}</div>${submenu ? `<div class="submenu">${shown.length ? shown.map((x) => btn(`${x.name} · ${x.mp} MP`, `cast:${x.id}`, p.mp < x.mp)).join("") : "<p>No abilities slotted in this category.</p>"}${btn("BACK", "closesub")}</div>` : ""}</div></section>`,
   );
 }
 function playerHit(kind = "attack") {
@@ -376,14 +500,7 @@ function enemyTurn() {
   b.enemyWeakTurns = Math.max(0, b.enemyWeakTurns - 1);
   b.turn++;
   if (p.hp <= 0) {
-    const lost = Math.min(p.gold, Math.floor(p.gold * 0.1));
-    p.gold -= lost;
-    p.hp = p.stats.maxHp;
-    p.mp = p.stats.maxMp;
-    p.statuses = [];
-    state!.inTower = false;
-    state!.screen = "town";
-    state!.battle = undefined;
+    const lost = returnAfterDefeat(state!);
     state!.notice = `Defeated. Lost ${lost} gold.`;
     SaveManager.save(state!);
   }
@@ -392,22 +509,21 @@ function enemyTurn() {
 function victory() {
   const b = state!.battle!;
   audio.sfx("treasure", state!.settings.sfx, state!.settings.master);
-  state!.bestiary[b.enemy.id].kills++;
-  const rewardEnemy = rewardEnemyForBattle(state!, b.enemy);
-  const found = gainRewards(state!, rewardEnemy, rng);
+  const { found, firstElite, firstBoss } = settleBattleVictory(
+    state!,
+    b.enemy,
+    rng,
+  );
   let unique = "";
-  if (b.enemy.boss && !state!.bossRewardClaimed) {
-    state!.bossRewardClaimed = true;
-    state!.checkpoint = 10;
-    state!.town.level = 1;
-    state!.town.unlocks = ["Relic Scholar", "Forbidden Arts"];
-    state!.eventFlags.executionerDefeated = true;
+  if (firstElite) {
+    unique = "Nightfang claimed. Future rematches cannot duplicate it.";
+  }
+  if (firstBoss) {
     unique = "Floor 10 checkpoint unlocked. Relic Scholar has arrived.";
   }
   state!.battle = undefined;
   state!.screen = "tower";
-  state!.room = 2;
-  state!.highestFloor = Math.max(state!.highestFloor, state!.floor);
+  state!.combatRoomId = undefined;
   state!.notice = `VICTORY · XP +${b.enemy.xp} · JP +${b.enemy.jp} · GOLD +${b.enemy.gold}${found.length ? ` · FOUND: ${found.join(", ")}` : ""}. ${unique}`;
   SaveManager.save(state!);
   render();
@@ -425,7 +541,9 @@ function renderInventory() {
         ([s, id]) =>
           `<div><small>${s}</small><b>${id ? ITEMS[id].name : "—"}</b>${id ? btn("UNEQUIP", `unequip:${s}`) : ""}</div>`,
       )
-      .join("")}</div><div class="itemlist">${p.inventory.map((i) => `<article class="rarity-${i.rarity.toLowerCase()}"><div><small>${i.favorite ? "★ " : ""}${i.locked ? "🔒 " : ""}${i.rarity} ${i.slot ? "· " + i.slot : ""}</small><b>${i.name}${(i.qty ?? 1) > 1 ? ` ×${i.qty}` : ""}</b><p>${i.description}</p>${i.slot ? `<small>POWER ${score(i.id)} · EQUIPPED ${score(p.equipment[i.slot])} · ${score(i.id) - score(p.equipment[i.slot]) >= 0 ? "+" : ""}${score(i.id) - score(p.equipment[i.slot])}</small>` : ""}</div><div class="item-actions">${btn(i.favorite ? "★" : "☆", `favorite:${i.id}`)}${btn(i.locked ? "UNLOCK" : "LOCK", `lock:${i.id}`)}${i.slot ? btn(equipped.has(i.id) ? "EQUIPPED" : "EQUIP", `equip:${i.id}`, equipped.has(i.id)) : i.id === "potion" ? btn("USE", "potion:field") : ""}${i.price && !i.locked && !equipped.has(i.id) ? btn(`SELL ${Math.max(1, Math.floor(i.price / 2))}G`, `sell:${i.id}`) : ""}</div></article>`).join("")}</div></section>`,
+      .join(
+        "",
+      )}</div><div class="itemlist">${p.inventory.map((i) => `<article class="rarity-${i.rarity.toLowerCase()}"><div><small>${i.favorite ? "★ " : ""}${i.locked ? "🔒 " : ""}${i.rarity} ${i.slot ? "· " + i.slot : ""}</small><b>${i.name}${(i.qty ?? 1) > 1 ? ` ×${i.qty}` : ""}</b><p>${i.description}</p>${i.slot ? `<small>POWER ${score(i.id)} · EQUIPPED ${score(p.equipment[i.slot])} · ${score(i.id) - score(p.equipment[i.slot]) >= 0 ? "+" : ""}${score(i.id) - score(p.equipment[i.slot])}</small>` : ""}</div><div class="item-actions">${btn(i.favorite ? "★" : "☆", `favorite:${i.id}`)}${btn(i.locked ? "UNLOCK" : "LOCK", `lock:${i.id}`)}${i.slot ? btn(equipped.has(i.id) ? "EQUIPPED" : "EQUIP", `equip:${i.id}`, equipped.has(i.id)) : i.id === "potion" ? btn("USE", "potion:field") : ""}${i.price && !i.locked && !equipped.has(i.id) ? btn(`SELL ${Math.max(1, Math.floor(i.price / 2))}G`, `sell:${i.id}`) : ""}</div></article>`).join("")}</div></section>`,
   );
 }
 function renderAbilities() {
@@ -529,36 +647,121 @@ app.addEventListener("click", (e) => {
       state!.battle = undefined;
       state!.character.hp = Math.max(1, state!.character.hp);
       SaveManager.save(state!);
-    } else if (a === "tower") {
-      state!.inTower = true;
-      state!.floor = state!.checkpoint || Math.min(state!.highestFloor, 10);
-      state!.room =
-        state!.checkpoint === 10 && state!.bossRewardClaimed ? 2 : 0;
-      state!.screen = "tower";
-    } else if (a === "fight") startBattle();
-    else if (a === "event") {
-      state!.room = 1;
-    } else if (a.startsWith("choice")) {
-      const eventKey = `floor${state!.floor}-resolved`;
-      if (state!.eventFlags[eventKey]) return;
-      state!.eventFlags[eventKey] = true;
-      state!.eventFlags[`floor${state!.floor}-${a}`] = true;
-      state!.notice =
-        a === "choiceA"
-          ? "Your mercy is remembered. HP restored."
-          : "The Tower remembers this choice.";
-      if (a === "choiceA") {
-        state!.character.hp = Math.min(
-          state!.character.stats.maxHp,
-          state!.character.hp + 18,
-        );
-      }
-      state!.room = 0;
+    } else if (a === "tower-record") {
+      state!.screen = "tower-record";
+    } else if (a === "enter-ascent") {
+      enterFloor(state!, Math.min(10, state!.currentAscentFloor), "ascent");
       SaveManager.save(state!);
-    } else if (a === "ascend") {
-      state!.floor++;
-      state!.room = 0;
-      state!.highestFloor = Math.max(state!.highestFloor, state!.floor);
+    } else if (a.startsWith("ascent:") || a.startsWith("replay:")) {
+      const [mode, rawFloor] = a.split(":");
+      const selected = Number(rawFloor);
+      if (mode === "replay" && !state!.floorRecords[selected].cleared) return;
+      if (!canEnterFloor(state!, selected)) return;
+      enterFloor(state!, selected, mode === "replay" ? "replay" : "ascent");
+      SaveManager.save(state!);
+    } else if (a.startsWith("move:")) {
+      const targetId = a.split(":")[1];
+      const def = floorById(state!.selectedFloor);
+      const current = def.rooms.find(
+        (room) => room.id === state!.currentRoomId,
+      )!;
+      const target = def.rooms.find((room) => room.id === targetId);
+      if (
+        !target ||
+        (target.id !== current.id && !current.connections.includes(target.id))
+      ) {
+        state!.notice = "That room is not connected to your current position.";
+      } else if (
+        target.requiresRoomClear &&
+        !state!.runClearedRooms.includes(target.requiresRoomClear)
+      ) {
+        state!.notice = "The door remains sealed. Its guardian still lives.";
+      } else if (
+        target.requiresKey &&
+        !state!.character.inventory.some(
+          (item) => item.id === target.requiresKey,
+        )
+      ) {
+        state!.notice = "The sealed crypt requires the Executioner Key.";
+      } else if (target.id !== current.id) {
+        state!.transitioningTo = target.id;
+        render();
+        const delay = state!.settings.reducedMotion ? 0 : 420;
+        setTimeout(() => {
+          if (!state) return;
+          discoverRoom(state, target.id);
+          state.transitioningTo = undefined;
+          SaveManager.save(state);
+          render();
+        }, delay);
+        return;
+      }
+    } else if (a === "room-fight") {
+      startBattle();
+      return;
+    } else if (a === "open-chest") {
+      const exploration = ensureFloorState(state!, state!.selectedFloor);
+      if (!exploration.openedTreasures.includes(state!.currentRoomId)) {
+        exploration.openedTreasures.push(state!.currentRoomId);
+        clearRoom(state!, state!.currentRoomId);
+        const reward = 18 + state!.selectedFloor * 6;
+        state!.character.gold += reward;
+        if (
+          floorById(state!.selectedFloor).rooms.find(
+            (room) => room.id === state!.currentRoomId,
+          )?.secret
+        )
+          state!.character.jp += 5;
+        state!.notice = `Treasure claimed: ${reward} Gold${state!.character.jp ? " and secret JP" : ""}.`;
+        SaveManager.save(state!);
+      }
+    } else if (a === "room-choiceA" || a === "room-choiceB") {
+      const key = `floor${state!.selectedFloor}-${state!.currentRoomId}-resolved`;
+      if (!state!.eventFlags[key]) {
+        state!.eventFlags[key] = true;
+        state!.eventFlags[`${key}-${a}`] = true;
+        if (a === "room-choiceA")
+          state!.character.hp = Math.min(
+            state!.character.stats.maxHp,
+            state!.character.hp + 18,
+          );
+        clearRoom(state!, state!.currentRoomId);
+        state!.notice = "The Tower remembers your choice.";
+        SaveManager.save(state!);
+      }
+    } else if (["use-shrine", "use-campfire"].includes(a)) {
+      const ratio = a === "use-shrine" ? 0.2 : 0.35;
+      state!.character.hp = Math.min(
+        state!.character.stats.maxHp,
+        state!.character.hp + Math.ceil(state!.character.stats.maxHp * ratio),
+      );
+      state!.character.mp = Math.min(
+        state!.character.stats.maxMp,
+        state!.character.mp + Math.ceil(state!.character.stats.maxMp * ratio),
+      );
+      clearRoom(state!, state!.currentRoomId);
+      SaveManager.save(state!);
+    } else if (a === "inspect-lore") {
+      clearRoom(state!, state!.currentRoomId);
+      state!.eventFlags[
+        `lore-floor${state!.selectedFloor}-${state!.currentRoomId}`
+      ] = true;
+      SaveManager.save(state!);
+    } else if (a === "disarm-trap") {
+      const trapDamage = Math.max(
+        4,
+        Math.floor(state!.character.stats.maxHp * 0.08),
+      );
+      state!.character.hp = Math.max(1, state!.character.hp - trapDamage);
+      clearRoom(state!, state!.currentRoomId);
+      state!.notice = `The trap is disabled, but Kael loses ${trapDamage} HP.`;
+      SaveManager.save(state!);
+    } else if (a === "complete-floor") {
+      completeSelectedFloor(state!);
+      state!.notice =
+        state!.towerMode === "replay"
+          ? `Floor ${state!.selectedFloor} replay complete. Higher progress preserved.`
+          : `Floor ${state!.selectedFloor} cleared.`;
       SaveManager.save(state!);
     } else if (a === "attack") {
       playerHit();
@@ -574,8 +777,7 @@ app.addEventListener("click", (e) => {
         (dexterityOf(state!.character) - state!.battle!.enemy.dex) * 0.025;
       const ok = rng.next() < Math.max(0.05, Math.min(0.95, rawChance));
       if (ok) {
-        state!.battle = undefined;
-        state!.screen = "tower";
+        escapeBattle(state!);
         state!.notice = "Escaped.";
       } else {
         state!.battle!.log.push("Escape failed.");
@@ -689,10 +891,15 @@ app.addEventListener("click", (e) => {
     } else if (a.startsWith("learn:")) {
       const id = a.split(":")[1],
         x = ABILITIES.find((x) => x.id === id);
-      if (x && !state!.character.learned.includes(id) && state!.character.jp >= x.cost) {
+      if (
+        x &&
+        !state!.character.learned.includes(id) &&
+        state!.character.jp >= x.cost
+      ) {
         state!.character.jp -= x.cost;
         state!.character.learned.push(id);
-        if (state!.character.active.length < 4) state!.character.active.push(id);
+        if (state!.character.active.length < 4)
+          state!.character.active.push(id);
         SaveManager.save(state!);
       }
     } else if (a.startsWith("slot:")) {

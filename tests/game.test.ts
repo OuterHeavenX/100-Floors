@@ -91,7 +91,7 @@ describe("progression", () => {
 });
 describe("save schema", () => {
   it("migrates and validates saves", () => {
-    expect(migrate(freshGame()).saveVersion).toBe(1);
+    expect(migrate(freshGame()).saveVersion).toBe(2);
     expect(() => migrate({})).toThrow();
     expect(() =>
       migrate({ saveVersion: 1, character: { level: 1 } }),

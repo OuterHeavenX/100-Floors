@@ -510,6 +510,281 @@ button:disabled {
     filter: brightness(2) sepia(1) saturate(3);
   }
 }
+.dungeon {
+  min-height: calc(100vh - 7.9rem);
+  padding: 1rem max(1rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  background: #09080b;
+  overflow: hidden;
+}
+.dungeon-layout {
+  display: grid;
+  grid-template-columns: minmax(18rem, 32rem) 1fr;
+  gap: 1rem;
+  max-width: 90rem;
+  margin: auto;
+}
+.dungeon-map {
+  position: relative;
+  min-height: 32rem;
+  border: 1px solid #574b3a;
+  background: radial-gradient(circle, #1d1a20, #09080b 70%);
+  box-shadow: inset 0 0 40px #000;
+}
+.dungeon-map:before {
+  content: "";
+  position: absolute;
+  inset: 8%;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 24%, #665a4840 25%),
+    repeating-linear-gradient(90deg, transparent 0 19%, #665a4840 20%);
+}
+.dungeon-node {
+  position: absolute;
+  left: calc(7% + var(--x) * 21%);
+  top: calc(10% + var(--y) * 33%);
+  width: 8rem;
+  min-height: 4.4rem;
+  padding: 0.45rem;
+  z-index: 1;
+  box-shadow: 0 4px 15px #000;
+}
+.dungeon-node b,
+.dungeon-node small {
+  display: block;
+}
+.dungeon-node.current {
+  border-color: #e0bd6c;
+  box-shadow:
+    0 0 0 3px #7f2929,
+    0 0 25px #c68b4988;
+}
+.dungeon-node.cleared {
+  background: #203022;
+}
+.dungeon-node:not(.discovered) {
+  filter: saturate(0.3);
+  opacity: 0.75;
+}
+.room-scene {
+  position: relative;
+  min-height: 32rem;
+  overflow: hidden;
+  border: 1px solid #645640;
+  background:
+    linear-gradient(#15121b88, #08070ae8),
+    repeating-linear-gradient(90deg, #272027 0 5rem, #19151a 5rem 10rem);
+  box-shadow: inset 0 -8rem 7rem #050506;
+}
+.scene-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.arches {
+  background:
+    radial-gradient(
+      ellipse at 50% 65%,
+      transparent 0 29%,
+      #0b090d 30% 34%,
+      transparent 35%
+    ),
+    linear-gradient(90deg, #18131a 0 8%, transparent 8% 92%, #18131a 92%);
+}
+.ambient:before,
+.ambient:after {
+  content: "";
+  position: absolute;
+  width: 0.45rem;
+  height: 2.5rem;
+  top: 35%;
+  background: #d66b28;
+  box-shadow: 0 0 25px #f08a35;
+}
+.ambient:before {
+  left: 12%;
+}
+.ambient:after {
+  right: 12%;
+}
+.scene-the-flooded-catacombs .room-scene {
+  background:
+    linear-gradient(#101b22aa, #07141b),
+    repeating-linear-gradient(90deg, #1b2d31 0 5rem, #101c20 5rem 10rem);
+}
+.scene-the-flooded-catacombs .room-scene:after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 22%;
+  background: linear-gradient(#55a2a422, #163f4b88);
+  animation: water 3s ease-in-out infinite alternate;
+}
+.scene-the-prison-of-ash .room-scene,
+.scene-the-executioner-s-hall .room-scene {
+  background:
+    linear-gradient(#30130dbb, #120a0a),
+    repeating-linear-gradient(90deg, #372018 0 5rem, #1d0f0d 5rem 10rem);
+}
+.scene-the-old-crypt .room-scene {
+  background:
+    linear-gradient(#1c1724bb, #09070e),
+    repeating-linear-gradient(90deg, #302b34 0 5rem, #17131c 5rem 10rem);
+}
+.scene-the-empty-stair .room-scene {
+  background:
+    radial-gradient(ellipse at 70% 10%, #171329, #000 55%),
+    linear-gradient(#080711, #000);
+}
+.explorer {
+  position: absolute;
+  left: 12%;
+  bottom: 5%;
+  width: 12rem;
+  height: 12rem;
+  z-index: 2;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 1rem 1rem #000);
+}
+.explorer.pose-inspect,
+.explorer.pose-chest,
+.explorer.pose-door {
+  background-position-x: 33.33%;
+  transform: scale(0.98);
+}
+.room-treasure:before {
+  content: "";
+  position: absolute;
+  left: 38%;
+  bottom: 9%;
+  width: 4rem;
+  height: 2.4rem;
+  background: #5f3e20;
+  border: 4px solid #b48a45;
+  box-shadow:
+    inset 0 0 0 5px #25170d,
+    0 8px 20px #000;
+}
+.room-stairs:before {
+  content: "";
+  position: absolute;
+  left: 48%;
+  bottom: 0;
+  width: 25%;
+  height: 80%;
+  background: repeating-linear-gradient(0deg, #1a1720 0 12%, #4a4352 13% 17%);
+  clip-path: polygon(35% 0, 100% 0, 100% 100%, 0 100%);
+}
+.room-copy {
+  position: absolute;
+  z-index: 3;
+  right: 4%;
+  bottom: 5%;
+  width: min(28rem, 48%);
+  padding: 1.2rem;
+  background: #08070ce8;
+  border: 1px solid #665a48;
+}
+.room-copy h3 {
+  font-size: clamp(1.5rem, 4vw, 2.8rem);
+  margin: 0.25rem 0;
+}
+.door-list {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin: 1rem 0;
+}
+.door-list button {
+  font-size: 0.62rem;
+}
+.traveling .explorer {
+  animation: auto-walk 0.42s steps(4) forwards;
+}
+.traveling .room-scene {
+  animation: room-fade 0.42s ease both;
+}
+.floor-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.8rem;
+  margin: 1.5rem 0;
+}
+.floor-cards article {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-height: 11rem;
+  padding: 1rem;
+  background: #0a090c;
+  border: 1px solid #554a3a;
+}
+.floor-cards article.locked {
+  opacity: 0.35;
+}
+.floor-cards b {
+  font-size: 1.15rem;
+}
+@keyframes auto-walk {
+  to {
+    left: 55%;
+    background-position-x: 33.33%;
+  }
+}
+@keyframes room-fade {
+  70% {
+    filter: brightness(0.3);
+  }
+  to {
+    opacity: 0.15;
+  }
+}
+@keyframes water {
+  to {
+    transform: translateY(6px);
+    filter: brightness(1.25);
+  }
+}
+@media (max-width: 800px) {
+  .dungeon-layout {
+    grid-template-columns: 1fr;
+  }
+  .dungeon-map {
+    min-height: 22rem;
+  }
+  .dungeon-node {
+    left: calc(3% + var(--x) * 22%);
+    top: calc(5% + var(--y) * 30%);
+    width: 5.7rem;
+    min-height: 3.4rem;
+    font-size: 0.52rem;
+    padding: 0.3rem;
+  }
+  .room-scene {
+    min-height: 34rem;
+  }
+  .explorer {
+    left: 2%;
+    width: 9rem;
+    height: 10rem;
+  }
+  .room-copy {
+    right: 2%;
+    bottom: 2%;
+    width: 68%;
+    padding: 0.8rem;
+  }
+  .door-list button {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .traveling .explorer,
+  .traveling .room-scene,
+  .scene-the-flooded-catacombs .room-scene:after {
+    animation: none !important;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .tower i {
     animation: flicker 1.7s infinite alternate;

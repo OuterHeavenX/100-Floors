@@ -73,6 +73,59 @@ export interface Player {
   active: string[];
   statuses: { type: Status; turns: number }[];
 }
+export type RoomType =
+  | "entry"
+  | "combat"
+  | "treasure"
+  | "event"
+  | "shrine"
+  | "campfire"
+  | "lore"
+  | "trap"
+  | "npc"
+  | "locked"
+  | "elite"
+  | "boss"
+  | "stairs";
+export interface RoomDefinition {
+  id: string;
+  name: string;
+  type: RoomType;
+  connections: string[];
+  enemyId?: string;
+  eventId?: string;
+  treasureId?: string;
+  secret?: boolean;
+  requiresRoomClear?: string;
+  requiresKey?: string;
+  x: number;
+  y: number;
+}
+export interface FloorDefinition {
+  id: number;
+  name: string;
+  region: string;
+  rooms: RoomDefinition[];
+  entryRoomId: string;
+  exitRoomId: string;
+  secretsTotal: number;
+}
+export interface FloorRecord {
+  cleared: boolean;
+  timesCleared: number;
+  bestRoomsExplored: number;
+  secretsFound: number;
+  totalSecrets: number;
+  bossDefeated: boolean;
+  enemiesDefeated: number;
+  eliteDefeated: boolean;
+}
+export interface FloorExploration {
+  discoveredRooms: string[];
+  clearedRooms: string[];
+  openedTreasures: string[];
+  discoveredSecrets: string[];
+}
 export interface GameState {
   saveVersion: number;
   character: Player;
@@ -106,5 +159,15 @@ export interface GameState {
   };
   playtime: number;
   bossRewardClaimed: boolean;
+  floorRecords: Record<number, FloorRecord>;
+  floorExploration: Record<number, FloorExploration>;
+  uniqueRewardsClaimed: Record<string, boolean>;
+  towerMode: "ascent" | "replay";
+  currentAscentFloor: number;
+  selectedFloor: number;
+  currentRoomId: string;
+  runClearedRooms: string[];
+  combatRoomId?: string;
+  transitioningTo?: string;
   notice?: string;
 }
