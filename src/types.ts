@@ -73,6 +73,13 @@ export interface Player {
   active: string[];
   statuses: { type: Status; turns: number }[];
 }
+export interface PartyMember extends Player {
+  id: string;
+  role: string;
+  biography: string;
+  joinedFloor: number;
+  history: string[];
+}
 export type RoomType =
   | "entry"
   | "combat"
@@ -126,9 +133,20 @@ export interface FloorExploration {
   openedTreasures: string[];
   discoveredSecrets: string[];
 }
+export interface FloorChallenge {
+  id: string;
+  floor: number;
+  name: string;
+  description: string;
+  rewardJp: number;
+}
 export interface GameState {
   saveVersion: number;
   character: Player;
+  companions: PartyMember[];
+  activeParty: string[];
+  partyAffinity: Record<string, number>;
+  completedChallenges: string[];
   screen: string;
   floor: number;
   highestFloor: number;
@@ -143,6 +161,9 @@ export interface GameState {
     enemyBurnTurns: number;
     turn: number;
     log: string[];
+    actorIndex?: number;
+    partyGuards?: Record<string, boolean>;
+    tauntId?: string;
   };
   bestiary: Record<string, { seen: number; kills: number }>;
   eventFlags: Record<string, boolean>;
@@ -167,6 +188,8 @@ export interface GameState {
   selectedFloor: number;
   currentRoomId: string;
   runClearedRooms: string[];
+  runUsedPotion: boolean;
+  runDamageTaken: number;
   combatRoomId?: string;
   transitioningTo?: string;
   notice?: string;
