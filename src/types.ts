@@ -145,7 +145,7 @@ export interface GameState {
   character: Player;
   companions: PartyMember[];
   activeParty: string[];
-  partyAffinity: Record<string, number>;
+  partyAffinity: Record<string, any>;
   completedChallenges: string[];
   screen: string;
   floor: number;
