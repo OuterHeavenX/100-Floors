@@ -1,5 +1,6 @@
 import type { Element, Enemy, GameState, Item, Player } from "./types";
 import { ENEMIES, ITEMS } from "./data";
+import { createSeraphine } from "./party";
 import {
   claimUniqueReward,
   clearRoom,
@@ -160,6 +161,8 @@ export function migrate(raw:unknown):GameState{
   }
   for(const def of FLOORS){migrated.floorRecords[def.id]??=emptyRecord(def.secretsTotal);migrated.floorExploration[def.id]??=emptyExploration();}
   migrated.bossRewardClaimed=Boolean(migrated.bossRewardClaimed||migrated.uniqueRewardsClaimed["floor10-boss-first-clear"]);
+  const floor10Cleared=Boolean(migrated.checkpoint>=10||migrated.bossRewardClaimed||migrated.floorRecords[10]?.cleared);
+  if(floor10Cleared){migrated.highestFloor=Math.max(migrated.highestFloor,11);migrated.currentAscentFloor=Math.max(migrated.currentAscentFloor,11);if(!migrated.companions.some(member=>member.id==="seraphine")){const seraphine=createSeraphine();migrated.companions.push(seraphine);migrated.activeParty=Array.from(new Set([...migrated.activeParty,"seraphine"])).slice(0,2);migrated.partyAffinity.seraphine??=0;for(const id of ["ashmace","oathmail","oathshield"]){if(!migrated.character.inventory.some(item=>item.id===id))migrated.character.inventory.push({...ITEMS[id]});}}}
   if(migrated.checkpoint>=20||migrated.uniqueRewardsClaimed["floor20-gardener-first-clear"]){migrated.floorRecords[20].cleared=true;migrated.floorRecords[20].bossDefeated=true;migrated.currentAscentFloor=Math.max(migrated.currentAscentFloor,20);migrated.highestFloor=Math.max(migrated.highestFloor,20);}
   return migrated;
 }
