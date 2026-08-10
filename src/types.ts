@@ -34,6 +34,8 @@ export interface Item {
   description: string;
   effect?: string;
   qty?: number;
+  favorite?: boolean;
+  locked?: boolean;
 }
 export interface Enemy {
   id: string;

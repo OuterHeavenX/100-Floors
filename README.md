@@ -23,6 +23,8 @@ The Vite base is `/100-Floors/`. Production output is `dist/index.html` plus `di
 - `src/data.ts`: enemies, items, relics, abilities, floor flavor, and events
 - `src/types.ts`: state and content contracts
 - `src/main.ts`: screen rendering and input routing; rules remain in the core/data modules
+- `src/audio.ts`: lightweight Web Audio music drones and synthesized combat/menu feedback
+- `src/assets/forgotten-cellars-atlas.png`: original transparent Gothic pixel-art animation atlas
 - `tests/game.test.ts`: deterministic damage, weakness, Guard, rewards, equipment, relic, progression, death retention, and save-schema tests
 
 XP raises character level; JP separately learns discipline abilities. Four active skills can be slotted. Equipment changes combat stats and relics carry conditional effects. Bestiary knowledge grows with encounters/kills. Autosave uses versioned localStorage after major progression; three manual slots are included. Invalid saves show recovery messaging and are never silently replaced.
@@ -35,8 +37,8 @@ Drop rates in the vertical slice: Rat Fang 35%, Cellar Iron 12%; elite Nightfang
 
 ## Known limitations and roadmap
 
-Version 0.1 uses code-drawn pixel/Gothic presentation and synthesized browser UI rather than a large sprite/audio pack. Audio controls are schema-ready, while a fuller original score and animation sheet are the next polish milestone. Floors 11–100 are intentionally not built. Next: accessibility audit, broader device matrix, richer authored room layouts, original music/SFX, and Floor 11 planning only after playtest feedback.
+Version 0.1 now includes original pixel-art battle sprites, frame-based combat feedback, procedural browser-native music/SFX, named floor layouts, evolving town dialogue, and expanded inventory management. Floors 11–100 are intentionally not built. Next: external playtest telemetry, a broader physical-device matrix, additional hand-authored event outcomes, and recorded original music if the procedural score is replaced.
 
 ## Asset licensing
 
-All visual presentation is original project CSS/HTML and system glyphs. No third-party or copyrighted game art/audio is included. Source code is copyright OuterHeavenX.
+All visual presentation is original project CSS/HTML plus a project-generated sprite atlas created with OpenAI ImageGen and locally processed to transparency. Audio is synthesized at runtime with browser-native Web Audio. No third-party or copyrighted game art/audio is included. Source code and project assets are copyright OuterHeavenX.

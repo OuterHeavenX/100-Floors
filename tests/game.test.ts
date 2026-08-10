@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   RNG,
   attackOf,
+  addItem,
   damage,
   defenseOf,
   dexterityOf,
@@ -12,6 +13,7 @@ import {
   rewardEnemyForBattle,
 } from "../src/core";
 import { ENEMIES, ITEMS } from "../src/data";
+import { FLOOR_NODES } from "../src/data";
 
 describe("combat", () => {
   it("calculates deterministic physical damage", () =>
@@ -70,6 +72,21 @@ describe("progression", () => {
     expect(rewardEnemyForBattle(s, ENEMIES.boss).drops).toHaveLength(2);
     s.bossRewardClaimed = true;
     expect(rewardEnemyForBattle(s, ENEMIES.boss).drops).toHaveLength(0);
+  });
+  it("stacks consumables without duplicating rows", () => {
+    const s = freshGame();
+    addItem(s.character, ITEMS.potion);
+    expect(
+      s.character.inventory.filter((item) => item.id === "potion"),
+    ).toHaveLength(1);
+    expect(
+      s.character.inventory.find((item) => item.id === "potion")?.qty,
+    ).toBe(2);
+  });
+  it("provides deliberate named room maps for all ten floors", () => {
+    expect(FLOOR_NODES).toHaveLength(10);
+    expect(FLOOR_NODES.every((floor) => floor.length >= 4)).toBe(true);
+    expect(FLOOR_NODES[9]).toContain("EXECUTIONER");
   });
 });
 describe("save schema", () => {

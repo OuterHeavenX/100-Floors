@@ -131,7 +131,7 @@ export function gainRewards(s: GameState, e: Enemy, rng = new RNG()) {
   const found: string[] = [];
   for (const d of e.drops)
     if (rng.next() < d.chance) {
-      p.inventory.push({ ...ITEMS[d.id] });
+      addItem(p, ITEMS[d.id]);
       found.push(ITEMS[d.id].name);
     }
   while (p.xp >= p.level * 80) {
@@ -150,6 +150,16 @@ export function gainRewards(s: GameState, e: Enemy, rng = new RNG()) {
   if (p.equipment.relic === "bloodstone")
     p.hp = Math.min(p.stats.maxHp, p.hp + Math.ceil(p.stats.maxHp * 0.05));
   return found;
+}
+export function addItem(player: Player, item: Item) {
+  if (!item.slot) {
+    const existing = player.inventory.find((entry) => entry.id === item.id);
+    if (existing) {
+      existing.qty = (existing.qty ?? 1) + (item.qty ?? 1);
+      return;
+    }
+  }
+  player.inventory.push({ ...item, qty: item.qty ?? 1 });
 }
 export function rewardEnemyForBattle(s: GameState, enemy: Enemy) {
   const rewardEnemy = structuredClone(enemy);

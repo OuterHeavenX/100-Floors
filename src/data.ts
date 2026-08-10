@@ -263,6 +263,18 @@ export const FLOOR_TEXT = [
   "The tower drinks every sound.",
   "The final cell has no door.",
 ];
+export const FLOOR_NODES = [
+  ["ENTRY", "RAT NEST", "CHEST", "STAIRS"],
+  ["ENTRY", "CELL BLOCK", "GUARD POST", "STAIRS"],
+  ["ENTRY", "SEWER", "FIRE BRAZIER", "STAIRS"],
+  ["ENTRY", "SHRINE", "HIDDEN GRAVE", "STAIRS"],
+  ["ENTRY", "MERCHANT", "LOCKED CELL", "STAIRS"],
+  ["ENTRY", "FOUNTAIN", "ACOLYTE", "STAIRS"],
+  ["ENTRY", "CHOPPING BLOCK", "ELITE", "STAIRS"],
+  ["ENTRY", "LIBRARY", "CRYPT", "STAIRS"],
+  ["ENTRY", "CAMPFIRE", "CHAIN HALL", "STAIRS"],
+  ["ENTRY", "LAST CELL", "EXECUTIONER", "CHECKPOINT"],
+];
 export const EVENTS = [
   ["A wounded knight leans against the wall.", "Help him", "Rob him"],
   ["A child-sized coffin rattles softly.", "Open it", "Walk away"],

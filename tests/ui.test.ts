@@ -20,6 +20,10 @@ describe("battle UI", () => {
     click("town");
     click("tower");
     click("fight");
+    expect(
+      document.querySelector('[role="img"][aria-label="Kael"]'),
+    ).not.toBeNull();
+    expect(document.querySelector('[aria-live="polite"]')).not.toBeNull();
     const enemyMeter = () =>
       document.querySelectorAll<HTMLMeterElement>("meter")[1];
     const initial = Number(enemyMeter().getAttribute("value"));

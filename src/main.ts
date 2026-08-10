@@ -1,7 +1,9 @@
 import "./style.css";
-import { ABILITIES, EVENTS, FLOOR_TEXT, ITEMS } from "./data";
+import { audio } from "./audio";
+import { ABILITIES, EVENTS, FLOOR_NODES, FLOOR_TEXT, ITEMS } from "./data";
 import {
   attackOf,
+  addItem,
   damage,
   defenseOf,
   dexterityOf,
@@ -34,6 +36,17 @@ function shell(content: string) {
 }
 function render() {
   if (!state) return title();
+  const scene =
+    state.screen === "battle"
+      ? state.battle?.enemy.boss
+        ? "boss"
+        : "battle"
+      : state.screen === "town"
+        ? "town"
+        : state.screen === "tower"
+          ? "tower"
+          : "title";
+  audio.setScene(scene, state.settings.music, state.settings.master);
   if (state.screen === "opening") {
     shell(
       `<section class="opening"><p>The Tower has stood longer than the kingdom.</p><p>Many entered. None returned from the upper floors.</p><p>You arrive at <strong>BLACKSTONE VILLAGE</strong> with a rusted sword and one question.</p><h2>WHAT IS ON FLOOR 100?</h2>${btn("ENTER BLACKSTONE", "town")}</section>`,
@@ -42,7 +55,7 @@ function render() {
   }
   if (state.screen === "town") {
     shell(
-      `<section class="scene town"><div><p class="eyebrow">THE SETTLEMENT BENEATH THE TOWER</p><h2>BLACKSTONE VILLAGE</h2><p>${state.town.level ? "More lamps burn since the Executioner fell. A strange scholar has arrived." : "A handful of roofs huddle beneath the impossible black tower."}</p></div><div class="locations">${place("THE CROOKED INN", "Rest · Restore · Save", "rest")}${place("OLD BRAM'S SMITHY", "Weapons · Armor · Upgrades", "shop")}${place("CHAPEL OF ASH", "Healing · Holy Arts", "chapel")}${place("TRAINING HALL", "Spend JP · Disciplines", "abilities")}${place("ITEM SHOP", "Potions · Supplies", "itemshop")}${state.town.level ? place("RELIC SCHOLAR", "Relic lore · Curse study", "relics") : ""}${place("THE BLACK TOWER", `Enter at Floor ${state.checkpoint || 1}`, "tower")}</div></section>`,
+      `<section class="scene town"><div><p class="eyebrow">THE SETTLEMENT BENEATH THE TOWER</p><h2>BLACKSTONE VILLAGE</h2><p>${state.town.level ? "More lamps burn since the Executioner fell. A strange scholar has arrived." : "A handful of roofs huddle beneath the impossible black tower."}</p></div><div class="locations">${place("THE CROOKED INN", "Rest · Restore · Save", "rest")}${place("OLD BRAM'S SMITHY", "Weapons · Armor · Upgrades", "shop")}${place("CHAPEL OF ASH", "Healing · Holy Arts", "chapel")}${place("TRAINING HALL", "Spend JP · Disciplines", "abilities")}${place("ITEM SHOP", "Potions · Supplies", "itemshop")}${place("THE WATCHFIRE", "Rumors · Changing conversations", "story")}${state.town.level ? place("RELIC SCHOLAR", "Relic lore · Curse study", "relics") : ""}${place("THE BLACK TOWER", `Enter at Floor ${state.checkpoint || 1}`, "tower")}</div></section>`,
     );
     return;
   }
@@ -78,6 +91,24 @@ function render() {
     renderSettings();
     return;
   }
+  if (state.screen === "story") {
+    shell(
+      `<section class="panel"><p class="eyebrow">THE WATCHFIRE</p><h2>${state.town.level ? "THE EMPTY STAIR" : "RUMORS OF THE TOWER"}</h2><p>${state.town.level ? "Old Bram stares toward the summit. “My grandfather swore the hundredth floor was built before the first. If that is true, we are not climbing toward something. We are climbing back to it.”" : "A widow warms her hands. “They say God waits above.” The innkeeper spits into the fire. “Then why does Heaven need chains?”"}</p><p>${state.eventFlags["floor1-choiceA"] ? "The wounded knight you aided sits silently nearby. He has followed you home." : ""}</p>${btn("BACK TO VILLAGE", "town")}</section>`,
+    );
+    return;
+  }
+  if (state.screen === "chapel") {
+    shell(
+      `<section class="panel"><p class="eyebrow">CHAPEL OF ASH</p><h2>SISTER ELARA</h2><p>“Holy light does not banish the Tower’s dark. It reveals what the dark was hiding.”</p>${btn("RESTORE HP / REMOVE STATUS", "chapelheal")}${btn("STUDY HOLY ARTS", "abilities")}</section>`,
+    );
+    return;
+  }
+  if (state.screen === "relics") {
+    shell(
+      `<section class="panel"><p class="eyebrow">RELIC SCHOLAR</p><h2>THE BLOODSTONE</h2><p>“A relic is not an object. It is an agreement. Read every curse before you accept its gift.”</p>${btn("VIEW RELICS", "inventory")}${btn("BACK", "town")}</section>`,
+    );
+    return;
+  }
   shell(
     `<section class="panel"><h2>${esc(state.screen.toUpperCase())}</h2><p>Records from the Forgotten Cellars will appear here as they are uncovered.</p>${btn("BACK", "town")}</section>`,
   );
@@ -89,7 +120,7 @@ function renderTower() {
   const isEvent = state!.room === 1;
   const isTreasure = state!.room === 2;
   shell(
-    `<section class="scene cellar"><div class="floorhead"><p>THE FORGOTTEN CELLARS</p><h2>FLOOR ${f}</h2><p>${FLOOR_TEXT[f - 1]}</p></div><div class="map"><button class="node done">ENTRY</button><i></i><button class="node ${state!.room === 0 ? "current" : "done"}">${f === 10 ? "OMEN" : "PASSAGE"}</button><i></i><button class="node ${state!.room === 1 ? "current" : ""}">${f === 7 ? "ELITE" : f === 10 ? "BOSS" : "UNKNOWN"}</button><i></i><button class="node ${state!.room === 2 ? "current" : ""}">STAIRS</button></div><article class="room-card">${state!.room === 0 ? `<h3>A fork in the wet stone</h3><p>Chains disappear into the dark. Choose what to investigate.</p>${btn(f === 7 ? "FACE THE CHAINED EXECUTIONER" : f === 10 ? "OPEN THE FINAL CELL" : "SEEK THE MONSTER", "fight")}${btn("INVESTIGATE SIDE ROOM", "event")}${btn("RETURN TO VILLAGE", "return")}` : isEvent ? eventMarkup() : isTreasure ? `<h3>FLOOR CLEARED</h3><p>The stair climbs toward a colder darkness.</p>${f < 10 ? btn(`ASCEND TO FLOOR ${f + 1}`, "ascend") : btn("RETURN TO BLACKSTONE", "return")}` : ""}</article></section>`,
+    `<section class="scene cellar"><div class="floorhead"><p>THE FORGOTTEN CELLARS</p><h2>FLOOR ${f}</h2><p>${FLOOR_TEXT[f - 1]}</p></div><div class="map" aria-label="Floor ${f} room map">${FLOOR_NODES[f - 1].map((name, index) => `${index ? "<i></i>" : ""}<button class="node ${index < state!.room ? "done" : ""} ${index === state!.room ? "current" : ""}" aria-label="${name}">${name}</button>`).join("")}</div><article class="room-card">${state!.room === 0 ? `<h3>A fork in the wet stone</h3><p>Chains disappear into the dark. Choose what to investigate.</p>${btn(f === 7 ? "FACE THE CHAINED EXECUTIONER" : f === 10 ? "OPEN THE FINAL CELL" : "SEEK THE MONSTER", "fight")}${btn("INVESTIGATE SIDE ROOM", "event")}${btn("RETURN TO VILLAGE", "return")}` : isEvent ? eventMarkup() : isTreasure ? `<h3>FLOOR CLEARED</h3><p>${f === 10 ? "The Executioner guarded an empty stairwell. Scratched into the wall: THE HUNDREDTH FLOOR WAS BUILT FIRST." : "The stair climbs toward a colder darkness."}</p>${f < 10 ? btn(`ASCEND TO FLOOR ${f + 1}`, "ascend") : btn("RETURN TO BLACKSTONE", "return")}` : ""}</article></section>`,
   );
 }
 function eventMarkup() {
@@ -137,8 +168,20 @@ function renderBattle() {
   const skills = p.active
     .map((id) => ABILITIES.find((a) => a.id === id))
     .filter(Boolean);
+  const rows: Record<string, number> = {
+    rat: 1,
+    bone: 2,
+    slime: 3,
+    bat: 4,
+    wraith: 5,
+    knight: 6,
+    acolyte: 7,
+    elite: 8,
+    boss: 9,
+  };
+  const enemyRow = rows[e.id] ?? 1;
   shell(
-    `<section class="battle"><div class="turn-order">TURN ${b.turn} · KAEL → ${e.name}</div><div class="combatants"><div class="fighter kael"><div class="sprite hero">⚔</div><h3>KAEL</h3><meter max="${p.stats.maxHp}" value="${p.hp}"></meter><small>${p.hp} HP</small></div><div class="versus">VS</div><div class="fighter enemy ${e.boss ? "boss" : ""}"><div class="sprite monster">${e.boss ? "☠" : e.elite ? "⛓" : "◆"}</div><h3>${e.name}</h3><meter max="${e.maxHp}" value="${e.hp}"></meter><small>${e.hp} HP</small></div></div><div class="battle-ui"><div class="log">${b.log
+    `<section class="battle" aria-label="Turn-based battle"><div class="turn-order">TURN ${b.turn} · KAEL → ${e.name}</div><div class="combatants"><div class="fighter kael"><div class="sprite atlas row-0 ${b.turn > 1 ? "animate-attack" : ""}" role="img" aria-label="Kael"></div><h3>KAEL</h3><meter max="${p.stats.maxHp}" value="${p.hp}"></meter><small>${p.hp} HP · ${p.statuses.map((s) => s.type.toUpperCase()).join(" · ")}</small></div><div class="versus">VS</div><div class="fighter enemy ${e.boss ? "boss" : ""}"><div class="sprite atlas row-${enemyRow} ${b.turn > 1 ? "animate-hurt" : ""}" role="img" aria-label="${e.name}"></div><h3>${e.name}</h3><meter max="${e.maxHp}" value="${e.hp}"></meter><small>${e.hp} HP ${b.enemyBurnTurns ? "· BURN" : ""} ${b.enemyWeakTurns ? "· ARMOR BROKEN" : ""}</small></div></div><div class="battle-ui"><div class="log" aria-live="polite">${b.log
       .slice(-4)
       .map((x) => `<p>${x}</p>`)
       .join(
@@ -348,6 +391,7 @@ function enemyTurn() {
 }
 function victory() {
   const b = state!.battle!;
+  audio.sfx("treasure", state!.settings.sfx, state!.settings.master);
   state!.bestiary[b.enemy.id].kills++;
   const rewardEnemy = rewardEnemyForBattle(state!, b.enemy);
   const found = gainRewards(state!, rewardEnemy, rng);
@@ -370,17 +414,20 @@ function victory() {
 }
 function renderInventory() {
   const p = state!.character;
+  const equipped = new Set(Object.values(p.equipment).filter(Boolean));
+  const score = (id: string | null) =>
+    id ? (ITEMS[id].atk ?? 0) + (ITEMS[id].def ?? 0) + (ITEMS[id].dex ?? 0) : 0;
   shell(
-    `<section class="panel"><p class="eyebrow">EQUIPMENT & LOOT</p><h2>INVENTORY</h2><div class="equipment">${Object.entries(
+    `<section class="panel"><p class="eyebrow">EQUIPMENT & LOOT</p><h2>INVENTORY</h2><div class="inventory-tools">${btn("SORT RARITY", "sort:rarity")}${btn("SORT NAME", "sort:name")}</div><div class="equipment">${Object.entries(
       p.equipment,
     )
       .map(
         ([s, id]) =>
-          `<div><small>${s}</small><b>${id ? ITEMS[id].name : "—"}</b></div>`,
+          `<div><small>${s}</small><b>${id ? ITEMS[id].name : "—"}</b>${id ? btn("UNEQUIP", `unequip:${s}`) : ""}</div>`,
       )
       .join(
         "",
-      )}</div><div class="itemlist">${p.inventory.map((i, n) => `<article class="rarity-${i.rarity.toLowerCase()}"><div><b>${i.name}</b><small>${i.rarity} ${i.slot ? "· " + i.slot : ""}</small><p>${i.description}</p></div>${i.slot ? btn(p.equipment[i.slot] === i.id ? "EQUIPPED" : "EQUIP", `equip:${i.id}`, p.equipment[i.slot] === i.id) : i.id === "potion" ? btn("USE", "potion:field") : ""}</article>`).join("")}</div></section>`,
+      )}</div><div class="itemlist">${p.inventory.map((i) => `<article class="rarity-${i.rarity.toLowerCase()}"><div><small>${i.favorite ? "★ " : ""}${i.locked ? "🔒 " : ""}${i.rarity} ${i.slot ? "· " + i.slot : ""}</small><b>${i.name}${(i.qty ?? 1) > 1 ? ` ×${i.qty}` : ""}</b><p>${i.description}</p>${i.slot ? `<small>POWER ${score(i.id)} · EQUIPPED ${score(p.equipment[i.slot])} · ${score(i.id) - score(p.equipment[i.slot]) >= 0 ? "+" : ""}${score(i.id) - score(p.equipment[i.slot])}</small>` : ""}</div><div class="item-actions">${btn(i.favorite ? "★" : "☆", `favorite:${i.id}`)}${btn(i.locked ? "UNLOCK" : "LOCK", `lock:${i.id}`)}${i.slot ? btn(equipped.has(i.id) ? "EQUIPPED" : "EQUIP", `equip:${i.id}`, equipped.has(i.id)) : i.id === "potion" ? btn("USE", "potion:field") : ""}${i.price && !i.locked && !equipped.has(i.id) ? btn(`SELL ${Math.max(1, Math.floor(i.price / 2))}G`, `sell:${i.id}`) : ""}</div></article>`).join("")}</div></section>`,
   );
 }
 function renderAbilities() {
@@ -458,7 +505,7 @@ function renderSave() {
 function renderSettings() {
   const x = state?.settings ?? freshGame().settings;
   shell(
-    `<section class="panel"><h2>SETTINGS</h2><label>MASTER VOLUME <input data-setting="master" type="range" min="0" max="1" step=".1" value="${x.master}"></label><label>UI SCALE <input data-setting="uiScale" type="range" min=".8" max="1.25" step=".05" value="${x.uiScale}"></label><label><input data-setting="reducedMotion" type="checkbox" ${x.reducedMotion ? "checked" : ""}> REDUCED MOTION</label><label><input data-setting="shake" type="checkbox" ${x.shake ? "checked" : ""}> SCREEN SHAKE</label><label><input data-setting="damageNumbers" type="checkbox" ${x.damageNumbers ? "checked" : ""}> DAMAGE NUMBERS</label></section>`,
+    `<section class="panel"><h2>SETTINGS</h2><label>MASTER VOLUME <input aria-label="Master volume" data-setting="master" type="range" min="0" max="1" step=".1" value="${x.master}"></label><label>MUSIC <input aria-label="Music volume" data-setting="music" type="range" min="0" max="1" step=".1" value="${x.music}"></label><label>SFX <input aria-label="Sound effects volume" data-setting="sfx" type="range" min="0" max="1" step=".1" value="${x.sfx}"></label><label>TEXT SPEED <input aria-label="Text speed" data-setting="textSpeed" type="range" min=".5" max="2" step=".25" value="${x.textSpeed}"></label><label>UI SCALE <input aria-label="UI scale" data-setting="uiScale" type="range" min=".8" max="1.25" step=".05" value="${x.uiScale}"></label><label><input data-setting="reducedMotion" type="checkbox" ${x.reducedMotion ? "checked" : ""}> REDUCED MOTION</label><label><input data-setting="shake" type="checkbox" ${x.shake ? "checked" : ""}> SCREEN SHAKE</label><label><input data-setting="damageNumbers" type="checkbox" ${x.damageNumbers ? "checked" : ""}> DAMAGE NUMBERS</label><p>AUTOSAVE INDICATOR: ON · Saves after battles, floors, town returns, and major unlocks.</p></section>`,
   );
 }
 function notify() {
@@ -475,6 +522,9 @@ app.addEventListener("click", (e) => {
   if (!el) return;
   const a = el.dataset.act!;
   try {
+    audio.unlock();
+    const soundSettings = state?.settings ?? freshGame().settings;
+    audio.sfx("menu", soundSettings.sfx, soundSettings.master);
     if (a === "new") {
       state = freshGame();
       SaveManager.save(state);
@@ -561,7 +611,9 @@ app.addEventListener("click", (e) => {
     } else if (a === "usepotion" || a === "potion:field") {
       const i = state!.character.inventory.findIndex((x) => x.id === "potion");
       if (i >= 0) {
-        state!.character.inventory.splice(i, 1);
+        const potion = state!.character.inventory[i];
+        if ((potion.qty ?? 1) > 1) potion.qty = (potion.qty ?? 1) - 1;
+        else state!.character.inventory.splice(i, 1);
         state!.character.hp = Math.min(
           state!.character.stats.maxHp,
           state!.character.hp + 45,
@@ -574,6 +626,11 @@ app.addEventListener("click", (e) => {
       state!.character.mp = state!.character.stats.maxMp;
       state!.notice = "Rested. Game saved.";
       SaveManager.save(state!);
+    } else if (a === "chapelheal") {
+      state!.character.hp = state!.character.stats.maxHp;
+      state!.character.statuses = [];
+      state!.notice = "Sister Elara removes every affliction.";
+      audio.sfx("heal", state!.settings.sfx, state!.settings.master);
     } else if (
       [
         "inventory",
@@ -584,16 +641,54 @@ app.addEventListener("click", (e) => {
         "itemshop",
         "relics",
         "chapel",
+        "story",
       ].includes(a)
     ) {
       state!.screen = a;
     } else if (a.startsWith("equip:")) {
       equip(state!.character, a.split(":")[1]);
       SaveManager.save(state!);
+    } else if (a.startsWith("unequip:")) {
+      state!.character.equipment[a.split(":")[1]] = null;
+      SaveManager.save(state!);
+    } else if (a.startsWith("favorite:") || a.startsWith("lock:")) {
+      const [kind, id] = a.split(":");
+      const item = state!.character.inventory.find((entry) => entry.id === id);
+      if (item)
+        kind === "favorite"
+          ? (item.favorite = !item.favorite)
+          : (item.locked = !item.locked);
+    } else if (a.startsWith("sort:")) {
+      const mode = a.split(":")[1];
+      const rarity = [
+        "Common",
+        "Fine",
+        "Rare",
+        "Epic",
+        "Legendary",
+        "Relic",
+        "Cursed",
+      ];
+      state!.character.inventory.sort((x, y) =>
+        mode === "name"
+          ? x.name.localeCompare(y.name)
+          : rarity.indexOf(y.rarity) - rarity.indexOf(x.rarity),
+      );
+    } else if (a.startsWith("sell:")) {
+      const id = a.split(":")[1];
+      const index = state!.character.inventory.findIndex(
+        (entry) => entry.id === id && !entry.locked,
+      );
+      if (index >= 0) {
+        const item = state!.character.inventory[index];
+        state!.character.gold += Math.max(1, Math.floor(item.price / 2));
+        if ((item.qty ?? 1) > 1) item.qty = (item.qty ?? 1) - 1;
+        else state!.character.inventory.splice(index, 1);
+      }
     } else if (a.startsWith("buy:")) {
       const i = ITEMS[a.split(":")[1]];
       state!.character.gold -= i.price;
-      state!.character.inventory.push({ ...i });
+      addItem(state!.character, i);
       state!.notice = `Purchased ${i.name}.`;
     } else if (a.startsWith("learn:")) {
       const id = a.split(":")[1],
