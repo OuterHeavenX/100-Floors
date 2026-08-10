@@ -1,6 +1,6 @@
 import "./style.css";
 import { audio } from "./audio";
-import { ABILITIES, EVENTS, FLOOR_NODES, FLOOR_TEXT, ITEMS } from "./data";
+import { ABILITIES, ENEMIES, EVENTS, FLOOR_NODES, FLOOR_TEXT, ITEMS } from "./data";
 import {
   attackOf,
   addItem,
@@ -15,13 +15,13 @@ import {
   rewardEnemyForBattle,
   SaveManager,
 } from "./core";
-import type { Element, GameState, Status } from "./types";
+import type { Element, GameState } from "./types";
 const app = document.querySelector<HTMLDivElement>("#app")!;
 let state: GameState | undefined;
 let rng = new RNG();
 const esc = (s: string) =>
   s.replace(
-    /[&<>"]/g,
+    /[&<>\"]/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!,
   );
 const btn = (label: string, act: string, disabled = false) =>
@@ -32,7 +32,10 @@ function title() {
 }
 function shell(content: string) {
   const p = state!.character;
-  app.innerHTML = `<main class="game" style="--scale:${state!.settings.uiScale}"><header><b>100 <i>FLOORS</i></b><span>KAEL · LV ${p.level}</span><span>HP ${p.hp}/${p.stats.maxHp}</span><span>MP ${p.mp}/${p.stats.maxMp}</span><span>JP ${p.jp}</span><span>${p.gold} G</span></header>${content}<footer>${btn("TOWN", "town")}${btn("TOWER", "tower")}${btn("INVENTORY", "inventory")}${btn("ABILITIES", "abilities")}${btn("BESTIARY", "bestiary")}${btn("SAVE", "save")}</footer></main>`;
+  const footer = state!.screen === "battle"
+    ? ""
+    : `<footer>${btn("TOWN", "town")}${btn("TOWER", "tower")}${btn("INVENTORY", "inventory")}${btn("ABILITIES", "abilities")}${btn("BESTIARY", "bestiary")}${btn("SAVE", "save")}</footer>`;
+  app.innerHTML = `<main class="game" style="--scale:${state!.settings.uiScale}"><header><b>100 <i>FLOORS</i></b><span>KAEL · LV ${p.level}</span><span>HP ${p.hp}/${p.stats.maxHp}</span><span>MP ${p.mp}/${p.stats.maxMp}</span><span>JP ${p.jp}</span><span>${p.gold} G</span></header>${content}${footer}</main>`;
 }
 function render() {
   if (!state) return title();
@@ -128,10 +131,7 @@ function eventMarkup() {
   return `<h3>${e[0]}</h3><p>Choices are remembered.</p>${btn(e[1], "choiceA")}${btn(e[2], "choiceB")}${btn("SEEK THE MAIN PATH", "fight")}`;
 }
 function startBattle() {
-  const e =
-    state!.floor === 7
-      ? structuredClone(enemyForFloor(7))
-      : enemyForFloor(state!.floor);
+  const e = enemyForFloor(state!.floor);
   if (state!.floor === 7) {
     Object.assign(e, {
       id: "elite",
@@ -159,15 +159,20 @@ function startBattle() {
   state!.bestiary[e.id] ??= { seen: 0, kills: 0 };
   state!.bestiary[e.id].seen++;
   state!.screen = "battle";
+  delete (state as any).submenu;
   render();
 }
 function renderBattle() {
   const b = state!.battle!,
     p = state!.character,
     e = b.enemy;
-  const skills = p.active
+  const learned = p.active
     .map((id) => ABILITIES.find((a) => a.id === id))
-    .filter(Boolean);
+    .filter((x): x is (typeof ABILITIES)[number] => !!x);
+  const submenu = (state as any).submenu as "skills" | "magic" | undefined;
+  const shown = submenu === "magic"
+    ? learned.filter((x) => x.tree !== "Swordsmanship")
+    : learned.filter((x) => x.tree === "Swordsmanship");
   const rows: Record<string, number> = {
     rat: 1,
     bone: 2,
@@ -181,12 +186,7 @@ function renderBattle() {
   };
   const enemyRow = rows[e.id] ?? 1;
   shell(
-    `<section class="battle" aria-label="Turn-based battle"><div class="turn-order">TURN ${b.turn} · KAEL → ${e.name}</div><div class="combatants"><div class="fighter kael"><div class="sprite atlas row-0 ${b.turn > 1 ? "animate-attack" : ""}" role="img" aria-label="Kael"></div><h3>KAEL</h3><meter max="${p.stats.maxHp}" value="${p.hp}"></meter><small>${p.hp} HP · ${p.statuses.map((s) => s.type.toUpperCase()).join(" · ")}</small></div><div class="versus">VS</div><div class="fighter enemy ${e.boss ? "boss" : ""}"><div class="sprite atlas row-${enemyRow} ${b.turn > 1 ? "animate-hurt" : ""}" role="img" aria-label="${e.name}"></div><h3>${e.name}</h3><meter max="${e.maxHp}" value="${e.hp}"></meter><small>${e.hp} HP ${b.enemyBurnTurns ? "· BURN" : ""} ${b.enemyWeakTurns ? "· ARMOR BROKEN" : ""}</small></div></div><div class="battle-ui"><div class="log" aria-live="polite">${b.log
-      .slice(-4)
-      .map((x) => `<p>${x}</p>`)
-      .join(
-        "",
-      )}</div><div class="commands">${btn("ATTACK", "attack")}${btn("SKILLS", "skillmenu")}${btn("MAGIC", "magicmenu")}${btn("ITEM", "usepotion", !p.inventory.some((i) => i.id === "potion"))}${btn("GUARD", "guard")}${btn("ESCAPE", "escape", !!e.boss)}</div>${(state as any).submenu ? `<div class="submenu">${skills.map((x) => btn(`${x!.name} · ${x!.mp} MP`, `cast:${x!.id}`, p.mp < x!.mp)).join("")}${btn("BACK", "closesub")}</div>` : ""}</div></section>`,
+    `<section class="battle" aria-label="Turn-based battle"><div class="turn-order">TURN ${b.turn} · KAEL → ${e.name}</div><div class="combatants"><div class="fighter kael"><div class="sprite atlas row-0 ${b.turn > 1 ? "animate-attack" : ""}" role="img" aria-label="Kael"></div><h3>KAEL</h3><meter max="${p.stats.maxHp}" value="${p.hp}"></meter><small>${p.hp} HP · ${p.statuses.map((s) => s.type.toUpperCase()).join(" · ")}</small></div><div class="versus">VS</div><div class="fighter enemy ${e.boss ? "boss" : ""}"><div class="sprite atlas row-${enemyRow} ${b.turn > 1 ? "animate-hurt" : ""}" role="img" aria-label="${e.name}"></div><h3>${e.name}</h3><meter max="${e.maxHp}" value="${e.hp}"></meter><small>${e.hp} HP ${b.enemyBurnTurns ? "· BURN" : ""} ${b.enemyWeakTurns ? "· ARMOR BROKEN" : ""}</small></div></div><div class="battle-ui"><div class="log" aria-live="polite">${b.log.slice(-4).map((x) => `<p>${x}</p>`).join("")}</div><div class="commands">${btn("ATTACK", "attack")}${btn("SKILLS", "skillmenu")}${btn("MAGIC", "magicmenu")}${btn("ITEM", "usepotion", !p.inventory.some((i) => i.id === "potion"))}${btn("GUARD", "guard")}${btn("ESCAPE", "escape", !!e.boss)}</div>${submenu ? `<div class="submenu">${shown.length ? shown.map((x) => btn(`${x.name} · ${x.mp} MP`, `cast:${x.id}`, p.mp < x.mp)).join("") : "<p>No abilities slotted in this category.</p>"}${btn("BACK", "closesub")}</div>` : ""}</div></section>`,
   );
 }
 function playerHit(kind = "attack") {
@@ -425,20 +425,18 @@ function renderInventory() {
         ([s, id]) =>
           `<div><small>${s}</small><b>${id ? ITEMS[id].name : "—"}</b>${id ? btn("UNEQUIP", `unequip:${s}`) : ""}</div>`,
       )
-      .join(
-        "",
-      )}</div><div class="itemlist">${p.inventory.map((i) => `<article class="rarity-${i.rarity.toLowerCase()}"><div><small>${i.favorite ? "★ " : ""}${i.locked ? "🔒 " : ""}${i.rarity} ${i.slot ? "· " + i.slot : ""}</small><b>${i.name}${(i.qty ?? 1) > 1 ? ` ×${i.qty}` : ""}</b><p>${i.description}</p>${i.slot ? `<small>POWER ${score(i.id)} · EQUIPPED ${score(p.equipment[i.slot])} · ${score(i.id) - score(p.equipment[i.slot]) >= 0 ? "+" : ""}${score(i.id) - score(p.equipment[i.slot])}</small>` : ""}</div><div class="item-actions">${btn(i.favorite ? "★" : "☆", `favorite:${i.id}`)}${btn(i.locked ? "UNLOCK" : "LOCK", `lock:${i.id}`)}${i.slot ? btn(equipped.has(i.id) ? "EQUIPPED" : "EQUIP", `equip:${i.id}`, equipped.has(i.id)) : i.id === "potion" ? btn("USE", "potion:field") : ""}${i.price && !i.locked && !equipped.has(i.id) ? btn(`SELL ${Math.max(1, Math.floor(i.price / 2))}G`, `sell:${i.id}`) : ""}</div></article>`).join("")}</div></section>`,
+      .join("")}</div><div class="itemlist">${p.inventory.map((i) => `<article class="rarity-${i.rarity.toLowerCase()}"><div><small>${i.favorite ? "★ " : ""}${i.locked ? "🔒 " : ""}${i.rarity} ${i.slot ? "· " + i.slot : ""}</small><b>${i.name}${(i.qty ?? 1) > 1 ? ` ×${i.qty}` : ""}</b><p>${i.description}</p>${i.slot ? `<small>POWER ${score(i.id)} · EQUIPPED ${score(p.equipment[i.slot])} · ${score(i.id) - score(p.equipment[i.slot]) >= 0 ? "+" : ""}${score(i.id) - score(p.equipment[i.slot])}</small>` : ""}</div><div class="item-actions">${btn(i.favorite ? "★" : "☆", `favorite:${i.id}`)}${btn(i.locked ? "UNLOCK" : "LOCK", `lock:${i.id}`)}${i.slot ? btn(equipped.has(i.id) ? "EQUIPPED" : "EQUIP", `equip:${i.id}`, equipped.has(i.id)) : i.id === "potion" ? btn("USE", "potion:field") : ""}${i.price && !i.locked && !equipped.has(i.id) ? btn(`SELL ${Math.max(1, Math.floor(i.price / 2))}G`, `sell:${i.id}`) : ""}</div></article>`).join("")}</div></section>`,
   );
 }
 function renderAbilities() {
   const p = state!.character;
   shell(
-    `<section class="panel"><p class="eyebrow">JP ${p.jp} · 4 ACTIVE SLOTS</p><h2>DISCIPLINES</h2><div class="abilities">${ABILITIES.filter(
+    `<section class="panel"><p class="eyebrow">JP ${p.jp} · ${p.active.length}/4 ACTIVE SLOTS</p><h2>DISCIPLINES</h2><div class="abilities">${ABILITIES.filter(
       (a) => !a.hidden || state!.town.level,
     )
       .map(
         (a) =>
-          `<article><div><small>${a.tree}</small><b>${a.name}</b><p>${a.text}</p></div>${p.learned.includes(a.id) ? btn(p.active.includes(a.id) ? "SLOTTED" : "SLOT", `slot:${a.id}`, p.active.includes(a.id)) : btn(`LEARN · ${a.cost} JP`, `learn:${a.id}`, p.jp < a.cost)}</article>`,
+          `<article><div><small>${a.tree}</small><b>${a.name}</b><p>${a.text}</p></div>${p.learned.includes(a.id) ? btn(p.active.includes(a.id) ? "UNSLOT" : "SLOT", `slot:${a.id}`, !p.active.includes(a.id) && p.active.length >= 4) : btn(`LEARN · ${a.cost} JP`, `learn:${a.id}`, p.jp < a.cost)}</article>`,
       )
       .join("")}</div></section>`,
   );
@@ -450,25 +448,7 @@ function renderBestiary() {
       entries.length
         ? entries
             .map(([id, v]) => {
-              const e = enemyForFloor(
-                Math.min(
-                  10,
-                  Math.max(
-                    1,
-                    [
-                      "rat",
-                      "bone",
-                      "slime",
-                      "bat",
-                      "wraith",
-                      "knight",
-                      "acolyte",
-                      "elite",
-                      "boss",
-                    ].indexOf(id) + 1,
-                  ),
-                ),
-              );
+              const e = ENEMIES[id] ?? enemyForFloor(1);
               const rank =
                 v.kills >= 5
                   ? "MASTERED"
@@ -477,7 +457,7 @@ function renderBestiary() {
                     : v.seen >= 1
                       ? "OBSERVED"
                       : "UNKNOWN";
-              return `<article><div><small>${rank} · ${v.kills} KILLS</small><b>${id === "elite" ? "The Chained Executioner" : id === "boss" ? "The Executioner" : e.name}</b><p>${v.seen > 1 ? `Weak: ${e.weak || "none"} · Resist: ${e.resist || "none"}` : "Fight again to reveal affinities."}</p></div></article>`;
+              return `<article><div><small>${rank} · ${v.kills} KILLS</small><b>${e.name}</b><p>${v.seen > 1 ? `Weak: ${e.weak || "none"} · Resist: ${e.resist || "none"}` : "Fight again to reveal affinities."}</p></div></article>`;
             })
             .join("")
         : "<p>No creatures observed.</p>"
@@ -535,13 +515,13 @@ app.addEventListener("click", (e) => {
       state = SaveManager.load() || freshGame();
       state.screen = "save";
     } else if (a === "credits") {
-      state = freshGame();
+      state = SaveManager.load() || freshGame();
       state.screen = "credits";
     } else if (a === "archives") {
       state = SaveManager.load() || freshGame();
       state.screen = "bestiary";
     } else if (a === "settings") {
-      state = state || freshGame();
+      state = state || SaveManager.load() || freshGame();
       state.screen = "settings";
     } else if (a === "town" || a === "return") {
       state!.inTower = false;
@@ -567,10 +547,12 @@ app.addEventListener("click", (e) => {
         a === "choiceA"
           ? "Your mercy is remembered. HP restored."
           : "The Tower remembers this choice.";
-      state!.character.hp = Math.min(
-        state!.character.stats.maxHp,
-        state!.character.hp + 18,
-      );
+      if (a === "choiceA") {
+        state!.character.hp = Math.min(
+          state!.character.stats.maxHp,
+          state!.character.hp + 18,
+        );
+      }
       state!.room = 0;
       SaveManager.save(state!);
     } else if (a === "ascend") {
@@ -587,10 +569,10 @@ app.addEventListener("click", (e) => {
       enemyTurn();
       return;
     } else if (a === "escape") {
-      const ok =
-        rng.next() <
+      const rawChance =
         0.55 +
-          (dexterityOf(state!.character) - state!.battle!.enemy.dex) * 0.025;
+        (dexterityOf(state!.character) - state!.battle!.enemy.dex) * 0.025;
+      const ok = rng.next() < Math.max(0.05, Math.min(0.95, rawChance));
       if (ok) {
         state!.battle = undefined;
         state!.screen = "tower";
@@ -600,8 +582,10 @@ app.addEventListener("click", (e) => {
         enemyTurn();
         return;
       }
-    } else if (a === "skillmenu" || a === "magicmenu") {
-      (state as any).submenu = true;
+    } else if (a === "skillmenu") {
+      (state as any).submenu = "skills";
+    } else if (a === "magicmenu") {
+      (state as any).submenu = "magic";
     } else if (a === "closesub") {
       delete (state as any).submenu;
     } else if (a.startsWith("cast:")) {
@@ -618,8 +602,12 @@ app.addEventListener("click", (e) => {
           state!.character.stats.maxHp,
           state!.character.hp + 45,
         );
-        if (state!.battle) enemyTurn();
-        return;
+        if (state!.battle) {
+          enemyTurn();
+          return;
+        }
+        state!.notice = "Red Potion restores 45 HP.";
+        SaveManager.save(state!);
       }
     } else if (a === "rest") {
       state!.character.hp = state!.character.stats.maxHp;
@@ -631,6 +619,7 @@ app.addEventListener("click", (e) => {
       state!.character.statuses = [];
       state!.notice = "Sister Elara removes every affliction.";
       audio.sfx("heal", state!.settings.sfx, state!.settings.master);
+      SaveManager.save(state!);
     } else if (
       [
         "inventory",
@@ -654,10 +643,12 @@ app.addEventListener("click", (e) => {
     } else if (a.startsWith("favorite:") || a.startsWith("lock:")) {
       const [kind, id] = a.split(":");
       const item = state!.character.inventory.find((entry) => entry.id === id);
-      if (item)
+      if (item) {
         kind === "favorite"
           ? (item.favorite = !item.favorite)
           : (item.locked = !item.locked);
+        SaveManager.save(state!);
+      }
     } else if (a.startsWith("sort:")) {
       const mode = a.split(":")[1];
       const rarity = [
@@ -674,6 +665,7 @@ app.addEventListener("click", (e) => {
           ? x.name.localeCompare(y.name)
           : rarity.indexOf(y.rarity) - rarity.indexOf(x.rarity),
       );
+      SaveManager.save(state!);
     } else if (a.startsWith("sell:")) {
       const id = a.split(":")[1];
       const index = state!.character.inventory.findIndex(
@@ -684,27 +676,41 @@ app.addEventListener("click", (e) => {
         state!.character.gold += Math.max(1, Math.floor(item.price / 2));
         if ((item.qty ?? 1) > 1) item.qty = (item.qty ?? 1) - 1;
         else state!.character.inventory.splice(index, 1);
+        SaveManager.save(state!);
       }
     } else if (a.startsWith("buy:")) {
       const i = ITEMS[a.split(":")[1]];
-      state!.character.gold -= i.price;
-      addItem(state!.character, i);
-      state!.notice = `Purchased ${i.name}.`;
+      if (i && state!.character.gold >= i.price) {
+        state!.character.gold -= i.price;
+        addItem(state!.character, i);
+        state!.notice = `Purchased ${i.name}.`;
+        SaveManager.save(state!);
+      }
     } else if (a.startsWith("learn:")) {
       const id = a.split(":")[1],
-        x = ABILITIES.find((x) => x.id === id)!;
-      state!.character.jp -= x.cost;
-      state!.character.learned.push(id);
-      if (state!.character.active.length < 4) state!.character.active.push(id);
-      SaveManager.save(state!);
+        x = ABILITIES.find((x) => x.id === id);
+      if (x && !state!.character.learned.includes(id) && state!.character.jp >= x.cost) {
+        state!.character.jp -= x.cost;
+        state!.character.learned.push(id);
+        if (state!.character.active.length < 4) state!.character.active.push(id);
+        SaveManager.save(state!);
+      }
     } else if (a.startsWith("slot:")) {
-      if (state!.character.active.length < 4)
-        state!.character.active.push(a.split(":")[1]);
+      const id = a.split(":")[1];
+      const active = state!.character.active;
+      if (active.includes(id)) {
+        state!.character.active = active.filter((x) => x !== id);
+      } else if (state!.character.learned.includes(id) && active.length < 4) {
+        active.push(id);
+      }
+      SaveManager.save(state!);
     } else if (a.startsWith("saveslot:")) {
       SaveManager.manual(state!, +a.split(":")[1]);
       state!.notice = "Manual save complete.";
     } else if (a.startsWith("loadslot:")) {
       state = SaveManager.loadSlot(+a.split(":")[1])!;
+      state.screen = "town";
+      state.battle = undefined;
     }
     render();
     notify();
